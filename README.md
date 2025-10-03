@@ -290,15 +290,7 @@ This project does not include a license by default. Add a `LICENSE` file (e.g., 
 
 ---
 
-## 📧 Contact
 
-For questions, issues, or feature requests:
-
-- 📝 Open an [issue](https://github.com/yourusername/vulnerability-scanner/issues)
-- 💬 Start a [discussion](https://github.com/yourusername/vulnerability-scanner/discussions)
-- 📧 Contact the maintainer: [your.email@example.com](mailto:your.email@example.com)
-
----
 
 <div align="center">
 

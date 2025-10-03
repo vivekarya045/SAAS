@@ -1,0 +1,320 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-primary: #00ff00;
+  --color-primary-rgb: 0, 255, 0;
+  --color-secondary: #ff00ff;
+  --color-accent: #00ffff;
+  --color-background: #000000;
+  --color-text: #ffffff;
+  --color-border: rgba(255, 255, 255, 0.1);
+}
+
+@layer base {
+  body {
+    @apply bg-black text-white min-h-screen flex flex-col;
+    background-image: 
+      linear-gradient(rgba(0, 255, 0, 0.015) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 255, 0, 0.015) 1px, transparent 1px);
+    background-size: 40px 40px;
+    background-position: center center;
+  }
+
+  body.modal-open {
+    @apply overflow-hidden;
+  }
+
+  body.modal-open footer {
+    @apply hidden;
+  }
+
+  #root {
+    @apply flex flex-col min-h-screen;
+  }
+
+  main {
+    @apply flex-1 pb-20;
+  }
+
+  footer {
+    @apply mt-auto;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-black/50 backdrop-blur-sm p-4 rounded-xl border border-white/10;
+  }
+
+  .glass {
+    @apply bg-black/30 backdrop-blur-md border border-white/10;
+  }
+
+  .gradient-text {
+    @apply text-transparent bg-clip-text bg-gradient-to-r from-primary to-secondary;
+  }
+
+  .gradient-border {
+    @apply border border-transparent bg-gradient-to-r from-primary to-secondary bg-clip-padding;
+  }
+
+  .cyber-button {
+    @apply px-4 py-2 bg-primary-10 text-primary border border-primary-20 rounded-lg
+    hover:bg-primary-20 hover:border-primary-30 transition-all duration-300
+    focus:outline-none focus:ring-2 focus:ring-primary-30;
+  }
+
+  .cyber-input {
+    @apply px-4 py-2 bg-black/50 border border-primary-20 rounded-lg
+    text-white placeholder-gray-400
+    focus:outline-none focus:border-primary-40 focus:ring-1 focus:ring-primary-20;
+  }
+
+ .modal-overlay {
+    @apply fixed inset-0 bg-black/80 backdrop-blur-sm z-50;
+    animation: fadeIn 0.2s ease-out;
+  }
+
+  /* .modal-panel {
+    @apply fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1200px] max-w-[95vw]
+    bg-black/95 border border-primary-10 rounded-xl shadow-2xl shadow-primary-5 
+    backdrop-blur-lg z-50 max-h-[90vh] flex flex-col;
+    animation: popIn 0.3s ease-out;
+  } */
+   /* .modal-panel {
+  @apply fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1200px] max-w-[95vw]
+  bg-[#0a0e1a] border border-blue-700 rounded-xl shadow-2xl shadow-blue-800 
+  backdrop-blur-lg z-50 max-h-[90vh] flex flex-col;
+  animation: popIn 0.3s ease-out;
+} */
+ .modal-panel {
+  @apply fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1200px] max-w-[95vw]
+  /* bg-[#101d3a] border border-blue-600 rounded-xl  */
+  bg-[#0f172a] border border-[#3b82f6]/30 rounded-2xl shadow-lg shadow-blue-500/10
+
+  backdrop-blur-lg z-50 max-h-[90vh] flex flex-col;
+  animation: popIn 0.3s ease-out;
+}
+
+
+  
+/* .modal-panel {
+  @apply fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1200px] max-w-[95vw]
+  bg-[#181c27] border border-[#4c4f5e] rounded-xl shadow-2xl shadow-[#2a2f3d] 
+  
+
+  backdrop-blur-lg z-50 max-h-[90vh] flex flex-col;
+  animation: popIn 0.3s ease-out;
+} */
+
+/* .modal-panel {
+  @apply fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1200px] max-w-[95vw]
+  bg-[#0e1117] border border-[#2a2d36] rounded-2xl shadow-xl shadow-[#1a1d23]
+  backdrop-blur-xl z-50 max-h-[90vh] flex flex-col;
+  animation: popIn 0.3s ease-out;
+} */
+ /* .modal-panel {
+  @apply fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1200px] max-w-[95vw]
+  bg-[#1a1d24] border border-[#3a3f4b] rounded-2xl shadow-2xl shadow-[#00000080]
+  backdrop-blur-md z-50 max-h-[90vh] flex flex-col;
+  animation: popIn 0.3s ease-out;
+} */
+
+
+  .modal-content {
+    @apply flex-1 min-h-0 overflow-y-auto p-6 pb-8;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-primary) transparent;
+  }
+  
+  /* .modal-header {
+    @apply flex items-center justify-between mb-6 pb-4 border-b border-primary-10 sticky top-0 bg-black/95 backdrop-blur-sm z-10;
+  } */
+   .modal-header {
+  @apply flex items-center justify-between pt-4 mb-6 pb-4 border-b border-primary-10 sticky top-0 bg-black/95 backdrop-blur-sm z-10;
+}
+
+
+  .modal-title {
+    @apply text-2xl font-mono tracking-wider;
+  }
+
+  .modal-close {
+    @apply p-2 rounded-lg hover:bg-primary-10 text-primary-70 hover:text-primary
+    transition-colors duration-200;
+  }
+
+  .modal-section {
+    @apply mb-8 last:mb-0;
+  }
+
+  .modal-section-title {
+    @apply text-lg font-mono tracking-wider mb-4;
+  }
+
+  .modal-section-content {
+    /* @apply bg-black/50 border border-primary-10 rounded-md p-4; */
+  }
+
+  .modal-grid {
+    @apply grid grid-cols-2 gap-4;
+  }
+
+ .modal-grid-item {
+  @apply p-3 rounded-lg bg-black/70 border border-primary-10;
+}
+
+
+  .modal-grid-label {
+    @apply text-sm text-primary-50 mb-2 font-mono;
+  }
+
+  .modal-grid-value {
+    @apply text-base font-mono text-primary;
+  }
+
+  .modal-list {
+    @apply space-y-3;
+  }
+
+  .modal-list-item {
+    @apply flex items-center justify-between p-3 rounded-lg bg-primary-5
+    border border-primary-10 text-base font-mono;
+  }
+
+  .cve-chip {
+    @apply px-3 py-1 rounded-full border text-sm font-mono;
+  }
+
+  .cve-chip-high {
+    @apply bg-red-500/20 text-red-300 border-red-500/30;
+  }
+
+  .cve-chip-medium {
+    @apply bg-orange-500/20 text-orange-300 border-orange-500/30;
+  }
+
+  .cve-chip-low {
+    @apply bg-green-500/20 text-green-300 border-green-500/30;
+  }
+
+  /* Map Styles */
+  .leaflet-container {
+    @apply bg-black/50;
+  }
+
+  .leaflet-control-attribution {
+    @apply bg-black/80 text-white/70 text-xs;
+  }
+
+  .leaflet-popup-content-wrapper {
+    @apply bg-black/95 border border-primary-10 text-white;
+  }
+
+  .leaflet-popup-tip {
+    @apply bg-black/95;
+  }
+}
+
+@layer utilities {
+  .glassmorphism {
+    @apply bg-black/90 backdrop-blur-lg border border-primary/10 shadow-lg shadow-primary/5;
+  }
+
+  .glassmorphism-dark {
+    @apply bg-black/95 backdrop-blur-lg border border-primary/5 shadow-lg shadow-primary/5;
+  }
+
+  .animated-gradient {
+    background: linear-gradient(
+      -45deg,
+      var(--gradient-start),
+      var(--gradient-middle),
+      var(--gradient-end),
+      var(--gradient-start)
+    );
+    background-size: 400% 400%;
+    animation: gradient 15s ease infinite;
+  }
+
+  .matrix-text {
+    @apply text-primary font-mono;
+    text-shadow: 0 0 5px var(--color-primary);
+  }
+
+  .input-field {
+    @apply bg-black/90 border border-primary/20 rounded-md px-4 py-2 text-text
+    focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30
+    placeholder:text-text/50;
+  }
+}
+
+@keyframes gradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes borderGlow {
+  0%, 100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes popIn {
+  from { 
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  to { 
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1f2937; /* dark gray */
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: #3b82f6; /* blue */
+  border-radius: 10px;
+  border: 2px solid transparent;
+}
+
+/* Firefox Support */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3b82f6 #1f2937;
+}
+::selection {
+  @apply bg-blue-500 text-white;
+}
+
+.swal2-confirm.custom-confirm-button {
+  background-color: blue !important;   /* Blue background */
+  border: 2px solid green !important;  /* Green border */
+  color: #fff !important;               /* White text */
+}

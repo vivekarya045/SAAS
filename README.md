@@ -282,13 +282,7 @@ Contributions are welcome! Please follow these steps:
 - ✅ Update documentation as needed
 - ✅ Keep commits atomic and well-described
 
----
 
-## 📄 License
-
-This project does not include a license by default. Add a `LICENSE` file (e.g., MIT, Apache 2.0) at the repository root if you wish to open-source it.
-
----
 
 
 

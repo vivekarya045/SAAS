@@ -8,14 +8,34 @@ import cohere
 import os
 from dotenv import load_dotenv
 
-# Load .env from one folder back
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '..', '.env'))
+# Try loading .env from several likely locations so the project works
+# whether run locally or inside the container. Order:
+# 1) Backend/.env (local backend folder)
+# 2) repo root .env (when docker-compose provides it)
+# 3) default load_dotenv() (current working directory)
+base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+dotenv_candidates = [
+    os.path.join(base_dir, '.env'),
+    os.path.join(base_dir, '..', '.env'),
+    None,
+]
+
+for p in dotenv_candidates:
+    try:
+        if p:
+            load_dotenv(dotenv_path=p)
+        else:
+            load_dotenv()
+    except Exception:
+        continue
 
 # Get API key from environment
 cohere_api_key = os.getenv("COHERE_API_KEY")
 
 if not cohere_api_key:
-    raise ValueError("⚠️ Missing COHERE_API_KEY in environment")
+    raise ValueError(
+        "⚠️ Missing COHERE_API_KEY in environment — set COHERE_API_KEY in environment or Backend/.env"
+    )
 
 
 # Try to determine which version of Cohere client we have

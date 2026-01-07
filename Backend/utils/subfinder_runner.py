@@ -11,13 +11,24 @@ def log(message, level="info"):
 
 def run_whatweb_scan(domain):
     try:
+        # Use system whatweb binary (works in Linux Docker and Windows with WSL)
         result = subprocess.run(
-            ["ruby", r"C:\Users\rahul\WhatWeb-master\whatweb", "--log-json=-", domain],
+            ["whatweb", "--log-json=-", domain],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            check=True
+            check=False,  # Don't raise error on non-zero exit
+            timeout=30
         )
+        
+        if result.returncode != 0:
+            # WhatWeb failed but that's ok, return graceful error
+            stderr_msg = result.stderr.decode('utf-8', errors='ignore').strip()
+            return {"error": f"WhatWeb unavailable: {stderr_msg[:100]}", "status": "skipped"}
+        
         output = result.stdout.decode("utf-8").strip()
+        if not output:
+            return {"error": "No output from WhatWeb", "status": "skipped"}
+        
         lines = output.splitlines()
         for line in lines:
             line = line.strip()
@@ -28,11 +39,16 @@ def run_whatweb_scan(domain):
                 return data
             except json.JSONDecodeError:
                 continue
-        return {"error": "No valid JSON output from WhatWeb"}
-    except subprocess.CalledProcessError as e:
-        return {"error": f"WhatWeb error: {e.stderr.decode('utf-8')}"}
+        
+        # If we got here, no valid JSON found but no error either
+        return {"status": "no_data", "raw_output": output[:500]}
+    
+    except subprocess.TimeoutExpired:
+        return {"error": "WhatWeb timeout (>30s)", "status": "timeout"}
+    except FileNotFoundError:
+        return {"error": "WhatWeb binary not found", "status": "not_installed"}
     except Exception as e:
-        return {"error": f"Exception: {str(e)}"}
+        return {"error": f"WhatWeb exception: {str(e)[:100]}", "status": "error"}
 
 def get_full_certificate(domain):
     try:
@@ -200,24 +216,40 @@ def run_subfinder_and_enhance_streaming(domain, collection, mxtoolbox_api_key, d
         print(err_msg)
         return
 
-    # ✅ Setup ZAP once
-    ZAP_ADDRESS = '127.0.0.1'
-    ZAP_PORT = '8080'
-    ZAP_API_KEY = 'vmkqcd8hdro5fc0cct2jv7vvr0'
-
-    try:
-        zap = ZAPv2(apikey=ZAP_API_KEY, proxies={
-            'http': f'http://{ZAP_ADDRESS}:{ZAP_PORT}',
-            'https': f'http://{ZAP_ADDRESS}:{ZAP_PORT}'
-        })
-        zap_version = zap.core.version
-        print(f"[+] Connected to ZAP version: {zap_version}")
-        yield log(f"Connected to ZAP version: {zap_version}", level="info")
-    except Exception as zap_err:
-        zap = None
-        warn_msg = f"[❌] Failed to connect to ZAP: {str(zap_err)}"
-        print(warn_msg)
-        yield log(warn_msg, level="warn")
+    # ✅ Setup ZAP once (optional integration - gracefully skip if unavailable)
+    ZAP_ENABLED = os.getenv('ZAP_ENABLED', 'false').lower() == 'true'
+    
+    zap = None
+    if ZAP_ENABLED:
+        # Try multiple addresses: localhost (local dev), host.docker.internal (Docker), zap (Docker service), 127.0.0.1
+        zap_addresses = [os.getenv('ZAP_ADDRESS', 'localhost'), 'host.docker.internal', 'zap', '127.0.0.1']
+        ZAP_PORT = os.getenv('ZAP_PORT', '8080')
+        ZAP_API_KEY = os.getenv('ZAP_API_KEY', '')
+        
+        zap_connected = False
+        for attempt_addr in zap_addresses:
+            try:
+                zap = ZAPv2(apikey=ZAP_API_KEY, proxies={
+                    'http': f'http://{attempt_addr}:{ZAP_PORT}',
+                    'https': f'http://{attempt_addr}:{ZAP_PORT}'
+                })
+                zap_version = zap.core.version
+                print(f"✅ Connected to ZAP at {attempt_addr}:{ZAP_PORT} | Version: {zap_version}")
+                yield log(f"✅ Connected to ZAP at {attempt_addr}:{ZAP_PORT} | Version: {zap_version}", level="info")
+                zap_connected = True
+                break
+            except Exception as zap_err:
+                print(f"⚠️  Cannot reach ZAP at {attempt_addr}:{ZAP_PORT}: {str(zap_err)[:100]}")
+                continue
+        
+        if not zap_connected:
+            zap = None
+            error_msg = f"❌ ZAP connection failed on all addresses. Please ensure ZAP is running on localhost:8080"
+            print(error_msg)
+            yield log(error_msg, level="error")
+    else:
+        print("⚠️  ZAP_ENABLED=false in .env - skipping vulnerability scanning")
+        yield log(f"⚠️  ZAP is disabled in .env - skipping active vulnerability scanning", level="warn")
 
     for idx, entry in enumerate(results):
         try:
@@ -278,42 +310,54 @@ def run_subfinder_and_enhance_streaming(domain, collection, mxtoolbox_api_key, d
             #     yield log(success_msg, level="info")
 
             # ✅ ZAP Scan
+            zap_alerts = []
             if zap:
                 try:
+                    print(f"   🕷️ Starting ZAP Spider for: {subdomain}")
+                    yield log(f"Starting ZAP Spider for {subdomain}", level="info")
                     zap.spider.set_option_max_children(1)
                     zap.spider.set_option_max_depth(1)
                     spider_id = zap.spider.scan(f"http://{subdomain}")
                     time.sleep(1)
                     while int(zap.spider.status(spider_id)) < 100:
-                        print(f"   🕷️ Spider progress: {zap.spider.status(spider_id)}%")
+                        status = zap.spider.status(spider_id)
+                        print(f"   🕷️ Spider progress: {status}%")
                         time.sleep(1)
                     print(f"   ✅ Spider done for: {subdomain}")
+                    yield log(f"Spider complete for {subdomain}", level="info")
 
+                    print(f"   ⚡ Starting ZAP Active Scan for: {subdomain}")
+                    yield log(f"Starting ZAP Active Scan for {subdomain}", level="info")
                     zap.ascan.set_option_thread_per_host(20)
                     zap.ascan.disable_all_scanners()
                     zap.ascan.enable_scanners("40012,40018")  # XSS & SQLi
                     ascan_id = zap.ascan.scan(f"http://{subdomain}")
                     time.sleep(2)
                     while int(zap.ascan.status(ascan_id)) < 100:
-                        print(f"   ⚡ Active Scan progress: {zap.ascan.status(ascan_id)}%")
+                        status = zap.ascan.status(ascan_id)
+                        print(f"   ⚡ Active Scan progress: {status}%")
                         time.sleep(2)
                     print(f"   ✅ Active Scan done for: {subdomain}")
+                    yield log(f"Active Scan complete for {subdomain}", level="info")
 
                     zap_alerts = zap.core.alerts(baseurl=f"http://{subdomain}")
                     zap_msg = f"🛡️ ZAP found {len(zap_alerts)} alerts for: {subdomain}"
                     print(f"   {zap_msg}")
-                    yield log(zap_msg, level="info")
+                    yield log(zap_msg, level="success")
 
                     entry["zap_alerts"] = zap_alerts
 
                 except Exception as zap_scan_err:
-                    zap_err_msg = f"⚠️ ZAP scan failed for {subdomain}: {str(zap_scan_err)}"
+                    import traceback
+                    zap_err_msg = f"❌ ZAP scan error for {subdomain}: {str(zap_scan_err)}"
                     print(f"   {zap_err_msg}")
-                    yield log(zap_err_msg, level="warn")
+                    print(f"   Traceback: {traceback.format_exc()}")
+                    yield log(zap_err_msg, level="error")
             else:
                 warn_nozap = "⚠️ ZAP not connected; skipping ZAP scan."
                 print(f"   {warn_nozap}")
                 yield log(warn_nozap, level="warn")
+                entry["zap_alerts"] = []
             http_data = get_http_status_full(subdomain)
             # ✅ Add everything
             entry["cert_details"] = cert_data

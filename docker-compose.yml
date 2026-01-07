@@ -1,5 +1,4 @@
 version: "3.8"
-
 services:
   backend:
     build:
@@ -9,10 +8,12 @@ services:
     ports:
       - "5000:5000"
     volumes:
-      - ./backend:/app
+      - ./Backend:/app
     restart: unless-stopped
     depends_on:
       - mongo
+    env_file:
+      - .env
     environment:
       - MONGO_URI=mongodb://mongo:27017/
 
@@ -28,7 +29,7 @@ services:
     restart: unless-stopped
 
   mongo:
-    image: mongo:latest
+    image: mongo:7.0
     container_name: mongo-db
     ports:
       - "27017:27017"

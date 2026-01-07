@@ -6,7 +6,7 @@ from zapv2 import ZAPv2
 # ZAP CONFIG
 ZAP_ADDRESS = '127.0.0.1'
 ZAP_PORT = '8080'
-ZAP_API_KEY = 'vmkqcd8hdro5fc0cct2jv7vvr0'
+ZAP_API_KEY = 'dvigc843ovpnr2ff4t7444vsku'
 
 # -----------------------------------------------
 # Helpers

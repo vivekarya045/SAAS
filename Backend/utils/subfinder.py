@@ -372,7 +372,21 @@ import datetime
 import uuid
 from .tool_executor import run_command
 import pytz
-from llm.cohere_cve_lookup import get_cve_info, get_risk_score_and_suggestions, get_next_commands
+# Try to import from llm module - works in Docker context where /app is on PYTHONPATH
+try:
+    from llm.cohere_cve_lookup import get_cve_info, get_risk_score_and_suggestions, get_next_commands
+except ImportError:
+    # Fallback for local development - try relative import
+    try:
+        from ..llm.cohere_cve_lookup import get_cve_info, get_risk_score_and_suggestions, get_next_commands
+    except ImportError:
+        # If both fail, create stub functions
+        def get_cve_info(*args, **kwargs):
+            return None
+        def get_risk_score_and_suggestions(*args, **kwargs):
+            return {"risk_score": 0, "suggestions": []}
+        def get_next_commands(*args, **kwargs):
+            return {}
 import io
 import contextlib
 

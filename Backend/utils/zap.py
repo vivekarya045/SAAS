@@ -301,5 +301,5 @@ def run_zap_scan(domain, zap_api_key='changeme', zap_address='127.0.0.1', zap_po
     except Exception as e:
         return {"error": f"Scan failed: {e}"}
 
-result = run_zap_scan("testphp.vulnweb.com", zap_api_key="vmkqcd8hdro5fc0cct2jv7vvr0")
+result = run_zap_scan("testphp.vulnweb.com", zap_api_key="dvigc843ovpnr2ff4t7444vsku")
 print(result)

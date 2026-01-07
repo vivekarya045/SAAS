@@ -153,11 +153,20 @@ const handleScan = async (domain: string, tool: string) => {
         const parsed = JSON.parse(event.data);
         if (parsed?.type === 'log') {
           setLogs(prev => [...prev, parsed.message]);
+        } else if (parsed?.type === 'done') {
+          // Scan completed successfully
+          setLogs(prev => [...prev, parsed.message || "✅ Scan complete"]);
+          eventSource.close();
+          setIsLoading(false);
+        } else if (parsed?.type === 'error') {
+          // Handle error messages
+          setLogs(prev => [...prev, `❌ ${parsed.message}`]);
         } else if (parsed?.domain && !parsed?.type) {
+          // Subdomain result from scan
           setKnockpySubdomains(prev => [...prev, parsed as SubdomainKnockpy]);
         } else {
-          console.warn("Unknown data format:", parsed);
-          setLogs(prev => [...prev, `Unknown data: ${JSON.stringify(parsed)}`]);
+          // Silently ignore unknown data (don't spam logs)
+          console.debug("Received unknown data type:", parsed);
         }
       } catch (err) {
         console.warn("Failed to parse as JSON, treating as plain text:", event.data);

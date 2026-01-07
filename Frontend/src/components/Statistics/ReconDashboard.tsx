@@ -109,9 +109,12 @@ export default function ReconDashboard() {
 const fetchData = async (scanId = null) => {
   try {
     setLoading(true);
+    
+    // Ensure scanId is a string, not an object
+    const validScanId = scanId ? String(scanId) : null;
 
-    const url = scanId
-      ? `http://localhost:5000/resultssubfinderchart?scan_id=${scanId}`
+    const url = validScanId
+      ? `http://localhost:5000/resultssubfinderchart?scan_id=${encodeURIComponent(validScanId)}`
       : `http://localhost:5000/resultssubfinderchart`;
 
     const response = await fetch(url, {
@@ -120,6 +123,13 @@ const fetchData = async (scanId = null) => {
     });
 
     if (!response.ok) {
+      if (response.status === 404) {
+        setData([]);
+        setLastUpdate(new Date());
+        setError(null);
+        setLoading(false);
+        return;
+      }
       throw new Error(`HTTP error! status: ${response.status}`);
     }
 
@@ -146,8 +156,17 @@ useEffect(() => {
       const res = await fetch("http://localhost:5000/scan-trends", {
         credentials: "include",
       });
+
+      if (!res.ok) {
+        if (res.status === 404) {
+          setTrendData([]);
+          return;
+        }
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
+
       const data = await res.json();
-      setTrendData(data);
+      setTrendData(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Error fetching scan trends", err);
     } finally {

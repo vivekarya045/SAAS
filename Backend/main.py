@@ -1,4 +1,10 @@
 
+from dotenv import load_dotenv
+import os
+
+# Load environment early so modules importing at file-level read values correctly
+load_dotenv()
+
 from flask import Flask, Response, render_template, jsonify, request, make_response
 from flask_cors import CORS
 from flask_jwt_extended import (
@@ -51,7 +57,7 @@ app.config['JWT_COOKIE_CSRF_PROTECT'] = False
 jwt = JWTManager(app)
 
 # MongoDB connection
-mongo_uri = os.getenv('MONGO_URI', 'mongodb://localhost:27017/')
+mongo_uri = os.getenv('MONGO_URI', 'mongodb://mongo:27017/')
 client = MongoClient(mongo_uri)
 db = client['subdomain_scanner']
 collection = db['scan_results']
@@ -68,6 +74,20 @@ SUBFINDER_PATH = os.path.join(tools_dir, 'subfinder.exe')
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/api/debug/env", methods=['GET'])
+def debug_env():
+    """Debug endpoint to check current environment variables (for troubleshooting only)"""
+    return jsonify({
+        "ZAP_ENABLED": os.getenv('ZAP_ENABLED', 'NOT_SET'),
+        "ZAP_ADDRESS": os.getenv('ZAP_ADDRESS', 'NOT_SET'),
+        "ZAP_PORT": os.getenv('ZAP_PORT', 'NOT_SET'),
+        "ZAP_API_KEY": "***" if os.getenv('ZAP_API_KEY') else 'NOT_SET',
+        "MONGO_URI": "***" if os.getenv('MONGO_URI') else 'NOT_SET',
+        "TOOLS_DIR": os.getenv('TOOLS_DIR', 'NOT_SET'),
+        "message": "ZAP_ENABLED must be 'true' (string) in .env for ZAP scanning to work"
+    })
 
 
 from bson.son import SON
@@ -423,26 +443,34 @@ def save_assets():
 @app.route('/auth/register', methods=['POST'])
 def register():
     data = request.get_json()
-    email = data.get('email')
-    password = data.get('password')
+    app.logger.info(f'Registration attempt - received data: {data}')
+    email = data.get('email') if data else None
+    password = data.get('password') if data else None
 
     if not email or not password:
+        app.logger.warning(f'Registration failed - missing credentials. Email: {email}, Password: {"present" if password else "missing"}')
         return jsonify({'error': 'Email and password are required'}), 400
 
-    existing_user = User.find_by_email(email)
-    if existing_user:
-        return jsonify({'error': 'Email already registered'}), 400
+    try:
+        existing_user = User.find_by_email(email)
+        if existing_user:
+            app.logger.info(f'Registration failed - email already registered: {email}')
+            return jsonify({'error': 'Email already registered'}), 400
 
-    user = User(email=email, password=password)
-    user.save()
+        user = User(email=email, password=password)
+        user.save()
+        app.logger.info(f'User created successfully: {email}')
+    except Exception as e:
+        app.logger.exception(f'Registration error for {email}: {e}')
+        return jsonify({'error': f'Registration failed: {str(e)}'}), 500
 
     # ✅ Generate OTP and save:
     otp = user.set_otp()
 
  
-    msg = Message('Verify your email', 
-              sender='youremail@gmail.com', 
-              recipients=[email])
+    # Use configured mail username as sender when available
+    sender = app.config.get('MAIL_USERNAME') or os.getenv('MAIL_USERNAME') or 'no-reply@example.com'
+    msg = Message('Verify your email', sender=sender, recipients=[email])
 
     # Plain text version
     msg.body = f'Your OTP is: {otp}. It expires in 10 minutes.'
@@ -450,7 +478,20 @@ def register():
     # HTML version
     msg.html = render_template('email/verification.html', otp=otp)
 
-    mail.send(msg)
+    # If MAIL_USERNAME / MAIL_PASSWORD are not configured, auto-verify and skip sending email
+    mail_user = app.config.get('MAIL_USERNAME') or os.getenv('MAIL_USERNAME')
+    mail_pass = app.config.get('MAIL_PASSWORD') or os.getenv('MAIL_PASSWORD')
+    if not mail_user or not mail_pass:
+        app.logger.warning('SMTP credentials not configured; auto-verifying user %s', email)
+        user.is_verified = True
+        user.otp = None
+        user.otp_expires = None
+        user.update()
+    else:
+        try:
+            mail.send(msg)
+        except Exception as e:
+            app.logger.exception('Failed to send verification email: %s', e)
 
     resp = jsonify({
         'message': 'User registered. Please check your email for the OTP to verify your account.',

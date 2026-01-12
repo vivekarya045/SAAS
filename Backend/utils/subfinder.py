@@ -482,28 +482,51 @@ def execute_commands_with_recursion(row, level, max_level=3):
 
 def run_subfinder_dnsx_httpx_stream(domain, collection):
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    tools_dir = os.path.join(base_dir, '..', 'tools')
-    suffix = ".exe" if os.name == "nt" else ""
-
-    subfinder = os.path.join(tools_dir, f"subfinder{suffix}")
-    dnsx = os.path.join(tools_dir, f"dnsx{suffix}")
-    httpx = os.path.join(tools_dir, f"httpx{suffix}")
-    nuclei = os.path.join(tools_dir, f"nuclei{suffix}")
+    tools_dir = os.path.normpath(os.path.join(base_dir, '..', 'tools'))  # Normalize path to resolve ..
+    
+    # Detect OS - in Docker it's Linux, locally it's Windows
+    is_windows = os.name == "nt"
+    
+    # Build tool paths - use .exe only on Windows
+    if is_windows:
+        subfinder = os.path.join(tools_dir, "subfinder.exe")
+        dnsx = os.path.join(tools_dir, "dnsx.exe")
+        httpx = os.path.join(tools_dir, "httpx.exe")
+        nuclei = os.path.join(tools_dir, "nuclei.exe")
+    else:
+        # Docker/Linux - use binaries without .exe
+        subfinder = os.path.join(tools_dir, "subfinder")
+        dnsx = os.path.join(tools_dir, "dnsx")
+        httpx = os.path.join(tools_dir, "httpx")
+        nuclei = os.path.join(tools_dir, "nuclei")
+    
+    # Debug logging
+    import logging
+    logging.basicConfig(level=logging.INFO)
+    logging.info(f"Tools dir: {tools_dir}")
+    logging.info(f"Subfinder path: {subfinder}, exists: {os.path.exists(subfinder)}")
+    logging.info(f"DNSx path: {dnsx}, exists: {os.path.exists(dnsx)}")
+    logging.info(f"HTTPx path: {httpx}, exists: {os.path.exists(httpx)}")
+    logging.info(f"Nuclei path: {nuclei}, exists: {os.path.exists(nuclei)}")
 
     scan_id = datetime.datetime.now(IST).strftime("%Y%m%d%H%M%S") + "_" + str(uuid.uuid4())
     yield log(f"\U0001F680 Starting subdomain scan session: {scan_id} for {domain}")
 
     try:
+        # ✅ Remove shell=True to fix "no input list provided" error
         proc = subprocess.run(
             [subfinder, "-d", domain, "-silent"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            shell=True
+            shell=False,  # Fixed: shell=True conflicts with list arguments
+            timeout=300
         )
 
         if proc.returncode != 0:
-            yield log(f"❌ Subfinder failed: {proc.stderr}", "error")
+            error_msg = proc.stderr.strip() if proc.stderr else proc.stdout.strip()
+            yield log(f"❌ Subfinder failed: {error_msg}", "error")
+            yield log(f"🔍 Debug - Command: {subfinder} -d {domain} -silent", "info")
             return
 
         subdomains = list(set(proc.stdout.strip().splitlines()))
@@ -528,7 +551,7 @@ def run_subfinder_dnsx_httpx_stream(domain, collection):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
-                shell=True
+                shell=False  # Fixed: removed shell=True
             )
 
             if dnsx_proc.returncode == 0 and dnsx_proc.stdout.strip():
@@ -553,7 +576,8 @@ def run_subfinder_dnsx_httpx_stream(domain, collection):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=False,
-                shell=True
+                shell=False,  # Fixed: removed shell=True
+                timeout=30
             )
 
             if httpx_proc.returncode == 0 and httpx_proc.stdout.strip():
@@ -570,14 +594,16 @@ def run_subfinder_dnsx_httpx_stream(domain, collection):
                 except Exception as e:
                     yield log(f"⚠️ [{i}/{len(subdomains)}] HTTPx parse error for {sub}: {str(e)}", "warn")
 
-            if "httpx_url" in row:
+            # Nuclei scanning (skip if nuclei doesn't exist)
+            if "httpx_url" in row and os.path.exists(nuclei):
                 try:
                     nuclei_proc = subprocess.run(
                         [nuclei, "-u", row["httpx_url"], "-json", "-silent"],
                         stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE,
                         text=True,
-                        shell=True
+                        shell=False,  # Fixed: removed shell=True
+                        timeout=60
                     )
 
                     if nuclei_proc.returncode == 0 and nuclei_proc.stdout.strip():

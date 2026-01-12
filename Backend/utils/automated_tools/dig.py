@@ -1,16 +1,17 @@
 import subprocess
+from .env_helper import wrap_command, get_shell_flag
 
 def run_dig_custom(command, scan_id=None):
-     # if you want DB integration
-
     print(f"📡 Running DIG: {command}")
 
     try:
-        # Prefix the command with WSL
-        full_cmd = f"wsl -d Ubuntu-22.04 {command}"
+        # Parse command string to list
+        cmd_parts = command.strip().split()
+        full_cmd = wrap_command(cmd_parts)
+        use_shell = get_shell_flag()
 
         # Execute the dig command
-        result = subprocess.run(full_cmd, shell=True, capture_output=True, text=True)
+        result = subprocess.run(full_cmd, shell=use_shell, capture_output=True, text=True)
 
         # Clean output
         output = result.stdout.strip()

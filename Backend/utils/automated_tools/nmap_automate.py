@@ -1,5 +1,6 @@
 import subprocess
 import re
+from .env_helper import wrap_command, get_shell_flag
 
 def is_valid_domain(domain):
     return bool(re.match(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.[A-Za-z]{2,})+$", domain))
@@ -16,20 +17,23 @@ def extract_target_from_nmap(command):
 
 def run_nmap_custom(command_str, scan_id=None):
     """
-    Run nmap inside WSL Ubuntu-22.04
+    Run nmap with environment detection
     """
     target = extract_target_from_nmap(command_str)
     if not target:
         return {"error": "Target domain or IP not found in command"}
 
-    # Prefix the command with WSL Ubuntu
-    wsl_command = f"wsl -d Ubuntu-22.04 -- {command_str}"
+    # Parse command and wrap with env prefix
+    cmd_parts = command_str.strip().split()
+    full_cmd = wrap_command(cmd_parts)
+    use_shell = get_shell_flag()
 
     try:
-        print(f"📡 Running in WSL: {wsl_command}")
+        print(f"🔍 Running Nmap scan...")
+        print(f"📡 Running: {' '.join(full_cmd)}")
         process = subprocess.Popen(
-            wsl_command,
-            shell=True,               # required to run the full command string
+            full_cmd,
+            shell=use_shell,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True

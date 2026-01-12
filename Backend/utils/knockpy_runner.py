@@ -278,9 +278,13 @@ def get_dnsdumpster_data(domain, api_key):
     except Exception as e:
         return {"error": True, "message": str(e)}
 
-def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dnsdumpster_api_key):
-    yield log(f"Starting Knockpy scan on: {domain}", level="info")
-    print(f"🚀 Starting Knockpy scan on: {domain}")
+def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dnsdumpster_api_key, scan_id=None):
+    import uuid
+    if not scan_id:
+        scan_id = str(uuid.uuid4())
+    
+    yield log(f"Starting Knockpy scan on: {domain} [scan_id: {scan_id}]", level="info")
+    print(f"🚀 Starting Knockpy scan on: {domain} [scan_id: {scan_id}]")
 
     try:
         results = KNOCKPY(domain, recon=True, bruteforce=True)
@@ -460,6 +464,7 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
                 yield log(warn_nozap, level="warn")
 
             # ✅ Add everything to entry
+            entry["scan_id"] = scan_id
             entry["cert_details"] = cert_data
             entry["mxtoolbox"] = mxtoolbox_data
             entry["dnsdumpster"] = dnsdumpster_data

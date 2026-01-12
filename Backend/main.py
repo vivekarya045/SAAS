@@ -1,6 +1,7 @@
 ﻿
 from dotenv import load_dotenv
 import os
+import bcrypt
 
 # Load environment early so modules importing at file-level read values correctly
 load_dotenv()
@@ -225,11 +226,16 @@ def scan_trends():
         return jsonify({"error": "Unauthorized"}), 401
 
     allowed = user.organization
+    scan_type = request.args.get("scan_type", "subfinder")  # Accept scan_type parameter
+
+    # Choose collection based on scan type
+    target_collection = collection_subfinder if scan_type == "subfinder" else collection
+    field_name = "subdomain" if scan_type == "subfinder" else "domain"
 
     pipeline = [
         {
             "$match": {
-                "subdomain": {"$regex": f"{allowed}$"},
+                field_name: {"$regex": f"{allowed}$"},
                 "scan_id": {"$exists": True}
             }
         },
@@ -267,9 +273,16 @@ def scan_trends():
         }
     ]
 
-    results = list(collection_subfinder.aggregate(pipeline))
+    results = list(target_collection.aggregate(pipeline))
     if not results:
-        return jsonify({"error": "No scan trends found"}), 404
+        # Try the other collection if no results
+        other_collection = collection if scan_type == "subfinder" else collection_subfinder
+        other_field = "domain" if scan_type == "subfinder" else "subdomain"
+        pipeline[0]["$match"][other_field] = pipeline[0]["$match"].pop(field_name)
+        results = list(other_collection.aggregate(pipeline))
+        
+        if not results:
+            return jsonify({"error": "No scan trends found"}), 404
 
     return jsonify(results)
 
@@ -376,34 +389,99 @@ def results():
         return jsonify({"error": "Unauthorized"}), 401
 
     allowed = user.organization
+    scan_id = request.args.get("scan_id")
 
-    pipeline = [
-        {
-            "$match": {
+    if scan_id:
+        # Fetch specific scan_id from scan_results collection
+        domains = list(collection.find(
+            {
+                "scan_id": scan_id,
                 "$or": [
                     {"domain": {"$regex": f"{allowed}$"}},
                     {"subdomain": {"$regex": f"{allowed}$"}}
                 ]
+            },
+            {"_id": 0}
+        ))
+
+        if not domains:
+            return jsonify({"error": "No data found for this scan_id"}), 404
+
+        return jsonify(domains)
+    else:
+        # Try to fetch latest scan_id first
+        match_stage = {
+            "$match": {
+                "$or": [
+                    {"domain": {"$regex": f"{allowed}$"}},
+                    {"subdomain": {"$regex": f"{allowed}$"}}
+                ],
+                "scan_id": {"$exists": True}
             }
-        },
-        {"$addFields": {"scanned_at_date": {"$toDate": "$scanned_at"}}},
-        {"$sort": {"scanned_at_date": -1}},
-        {
+        }
+
+        sort_stage = {
+            "$sort": SON([("scanned_at", -1)])
+        }
+
+        group_stage = {
             "$group": {
-                "_id": {"$ifNull": ["$subdomain", "$domain"]},
-                "latest": {"$first": "$$ROOT"}
+                "_id": "$scan_id",
+                "latest_time": {"$first": "$scanned_at"}
             }
-        },
-        {"$replaceRoot": {"newRoot": "$latest"}},
-        {"$sort": {"domain": 1}},
-        {"$project": {"_id": 0}}  # ðŸ‘ˆ ensures ObjectId is removed
-    ]
+        }
 
-    results = list(collection.aggregate(pipeline))
-    if not results:
-        return jsonify({"error": "No stored results"}), 404
+        latest_scan = list(collection.aggregate([
+            match_stage, sort_stage, group_stage,
+            {"$sort": {"latest_time": -1}},
+            {"$limit": 1}
+        ]))
 
-    return jsonify(results)
+        if latest_scan:
+            # Found scan_id, return data for latest scan_id
+            latest_scan_id = latest_scan[0]["_id"]
+
+            domains = list(collection.find(
+                {
+                    "scan_id": latest_scan_id,
+                    "$or": [
+                        {"domain": {"$regex": f"{allowed}$"}},
+                        {"subdomain": {"$regex": f"{allowed}$"}}
+                    ]
+                },
+                {"_id": 0}
+            ))
+
+            return jsonify(domains)
+        else:
+            # No scan_id exists, fallback to aggregation pipeline (legacy behavior)
+            pipeline = [
+                {
+                    "$match": {
+                        "$or": [
+                            {"domain": {"$regex": f"{allowed}$"}},
+                            {"subdomain": {"$regex": f"{allowed}$"}}
+                        ]
+                    }
+                },
+                {"$addFields": {"scanned_at_date": {"$toDate": "$scanned_at"}}},
+                {"$sort": {"scanned_at_date": -1}},
+                {
+                    "$group": {
+                        "_id": {"$ifNull": ["$subdomain", "$domain"]},
+                        "latest": {"$first": "$$ROOT"}
+                    }
+                },
+                {"$replaceRoot": {"newRoot": "$latest"}},
+                {"$sort": {"domain": 1}},
+                {"$project": {"_id": 0}}  # ensures ObjectId is removed
+            ]
+
+            results = list(collection.aggregate(pipeline))
+            if not results:
+                return jsonify({"error": "No stored results"}), 404
+
+            return jsonify(results)
 
 
 
@@ -578,6 +656,50 @@ def get_current_user():
     if not user:
         return jsonify({'error': 'User not found'}), 404
     return jsonify(user.to_dict())
+
+@app.route('/auth/profile', methods=['PUT'])
+@jwt_required()
+def update_profile():
+    user_id = get_jwt_identity()
+    user = User.find_by_id(user_id)
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
+    
+    data = request.get_json()
+    if 'name' in data:
+        user.name = data['name']
+    
+    user.update()
+    return jsonify({'message': 'Profile updated successfully', 'user': user.to_dict()}), 200
+
+@app.route('/auth/change-password', methods=['POST'])
+@jwt_required()
+def change_password():
+    user_id = get_jwt_identity()
+    user = User.find_by_id(user_id)
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
+    
+    data = request.get_json()
+    current_password = data.get('currentPassword')
+    new_password = data.get('newPassword')
+    
+    if not current_password or not new_password:
+        return jsonify({'error': 'Current password and new password are required'}), 400
+    
+    if not user.check_password(current_password):
+        return jsonify({'error': 'Current password is incorrect'}), 401
+    
+    if len(new_password) < 6:
+        return jsonify({'error': 'New password must be at least 6 characters'}), 400
+    
+    user.password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+    users_collection.update_one(
+        {'_id': user._id},
+        {'$set': {'password_hash': user.password_hash}}
+    )
+    
+    return jsonify({'message': 'Password changed successfully'}), 200
 
 @app.route("/test")
 @jwt_required()
@@ -862,6 +984,9 @@ def rescan_stream():
 
     # âœ… 3. Streaming generator with heartbeat
     def generate():
+        # Generate unique scan_id for this scan
+        scan_id = str(uuid4())
+        
         yield ": connected\n\n"  # immediate connection ping
         last_sent = time.time()
 
@@ -870,7 +995,8 @@ def rescan_stream():
             domain,
             collection,
             MXTOOLBOX_API_KEY,
-            DNSDUMPSTER_API_KEY
+            DNSDUMPSTER_API_KEY,
+            scan_id
         )
 
         while True:

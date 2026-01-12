@@ -2,30 +2,34 @@ import subprocess
 import time
 import threading
 import re
+from .env_helper import wrap_command, get_shell_flag
 
 ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
 
 def run_nikto_scan(target_url):
-    print("🚀 Running Nikto...")
+    print("🧪 Running Nikto...")
 
-    # Use absolute path for Nikto inside WSL
-    nikto_path = "/usr/bin/nikto"
-    nikto_cmd = f"{nikto_path} -h {target_url}"
-    full_cmd = ["wsl", "-d", "Ubuntu-22.04", nikto_path, "-h", target_url]
+    # Dynamic command based on environment
+    nikto_cmd = wrap_command(["nikto", "-h", target_url])
+    use_shell = get_shell_flag()
 
     process = subprocess.Popen(
-        full_cmd,
+        nikto_cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        shell=True
+        shell=use_shell
     )
 
     def kill_process_after_timeout(proc, timeout):
         time.sleep(timeout)
         if proc.poll() is None:
             print("⏱️ Timeout: Killing process...")
-            subprocess.run("wsl -d Ubuntu-22.04 pkill -f nikto", shell=True)
+            try:
+                proc.terminate()
+                proc.wait(timeout=5)
+            except:
+                proc.kill()
 
     timeout_thread = threading.Thread(target=kill_process_after_timeout, args=(process, 60))
     timeout_thread.start()

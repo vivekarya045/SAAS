@@ -26,6 +26,7 @@
   - [Method 2: Manual Installation](#method-2-manual-installation)
 - [API Keys Setup](#-api-keys-setup)
 - [Configuration](#-configuration)
+- [Subfinder Pipeline Setup](#-subfinder-pipeline-setup)
 - [ZAP Setup](#-owasp-zap-setup)
 - [Running the Application](#-running-the-application)
 - [Features in Detail](#-features-in-detail)
@@ -60,10 +61,15 @@ The platform features:
 
 ### 🔎 Reconnaissance & Discovery
 - ✅ **Subdomain Enumeration**
-  - Knockpy integration for comprehensive subdomain discovery
-  - Subfinder integration with multiple data sources
+  - **Knockpy** integration for comprehensive subdomain discovery
+  - **Subfinder + DNSx + HTTPx Pipeline** - Modern automated workflow
+    - Subfinder: Multi-source passive subdomain discovery
+    - DNSx: Fast DNS resolution and validation
+    - HTTPx: HTTP/HTTPS probing with technology detection
+    - Nuclei: Automated vulnerability scanning
   - Certificate transparency log analysis
   - DNS record enumeration
+  - Real-time streaming results
   
 - ✅ **Network Analysis**
   - Nmap port scanning with service detection
@@ -219,9 +225,10 @@ These tools should be installed and accessible in your system PATH or specified 
 | Tool | Purpose | Installation |
 |------|---------|--------------|
 | **Nmap** | Port scanning | `sudo apt install nmap` or [Download](https://nmap.org/download.html) |
-| **Subfinder** | Subdomain enumeration | [GitHub](https://github.com/projectdiscovery/subfinder) |
-| **HTTPx** | HTTP probing | [GitHub](https://github.com/projectdiscovery/httpx) |
-| **DNSx** | DNS enumeration | [GitHub](https://github.com/projectdiscovery/dnsx) |
+| **Subfinder** | Subdomain enumeration | See [Subfinder Setup](#-subfinder-pipeline-setup) below |
+| **HTTPx** | HTTP probing | See [Subfinder Setup](#-subfinder-pipeline-setup) below |
+| **DNSx** | DNS enumeration | See [Subfinder Setup](#-subfinder-pipeline-setup) below |
+| **Nuclei** | Vulnerability scanner | See [Subfinder Setup](#-subfinder-pipeline-setup) below |
 | **Knockpy** | DNS reconnaissance | `pip install knockpy` |
 | **WhatWeb** | Technology detection | `sudo apt install whatweb` |
 | **Nikto** | Web vulnerability scanner | `sudo apt install nikto` |
@@ -303,6 +310,8 @@ http://localhost:3000
 ```
 
 Create an account and start scanning!
+
+> **💡 Quick Tip:** For Subfinder scanning, you'll need to install additional tools. See the [Subfinder Pipeline Setup](#-subfinder-pipeline-setup) section for detailed instructions.
 
 ---
 
@@ -667,6 +676,1018 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 4. **Rotate keys regularly** - Change API keys and secrets periodically
 5. **Limit API key permissions** - Use least-privilege principle
 6. **Use environment-specific configs** - Different keys for dev/prod
+
+---
+
+## 🎯 Subfinder Pipeline Setup
+
+The Subfinder pipeline is a modern, automated subdomain reconnaissance workflow that combines multiple ProjectDiscovery tools for comprehensive results. This section provides detailed setup instructions for first-time users.
+
+### What is the Subfinder Pipeline?
+
+The Subfinder pipeline is an integrated workflow that performs:
+
+1. **Subfinder** - Passive subdomain discovery from 50+ sources
+2. **DNSx** - Fast DNS resolution and validation  
+3. **HTTPx** - HTTP/HTTPS probing and technology detection
+4. **Nuclei** - Automated vulnerability scanning (optional)
+
+**Workflow:**
+```
+Domain → Subfinder → DNSx → HTTPx → Nuclei → MongoDB
+         (Discover)  (Resolve) (Probe) (Scan)  (Store)
+```
+
+---
+
+### Prerequisites for Subfinder Pipeline
+
+Before installing the tools, ensure you have:
+
+- **Go 1.19+** installed ([Download Go](https://golang.org/dl/))
+- **Git** for cloning repositories
+- **Linux/macOS/WSL** (recommended) or Windows with PowerShell
+- Administrator/sudo access for system-wide installation
+
+---
+
+### Step 1: Install Go (if not installed)
+
+#### Linux:
+```bash
+# Download and install Go
+wget https://go.dev/dl/go1.21.5.linux-amd64.tar.gz
+sudo tar -C /usr/local -xzf go1.21.5.linux-amd64.tar.gz
+
+# Add to PATH (add to ~/.bashrc or ~/.zshrc)
+export PATH=$PATH:/usr/local/go/bin
+export GOPATH=$HOME/go
+export PATH=$PATH:$GOPATH/bin
+
+# Reload shell
+source ~/.bashrc  # or source ~/.zshrc
+```
+
+#### macOS:
+```bash
+# Using Homebrew
+brew install go
+
+# Or download from https://golang.org/dl/
+```
+
+#### Windows:
+```powershell
+# Download installer from https://golang.org/dl/
+# Run the .msi installer
+# Go will be automatically added to PATH
+
+# Verify installation
+go version
+```
+
+Verify Go installation:
+```bash
+go version
+# Should output: go version go1.21.5 linux/amd64 (or similar)
+```
+
+---
+
+### Step 2: Install ProjectDiscovery Tools
+
+> **🚀 Quick Installation for Docker/Linux Users:** We provide an automated script that downloads all required tools! Skip to [Method 3: Automated Script](#method-3-automated-script-easiest-for-dockerlinux) if you're using Docker or Linux.
+
+#### Method 1: Using Go (Recommended for Development)
+
+This method installs the latest versions and is best for local development.
+
+##### A. Install Subfinder
+
+```bash
+# Install latest version
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+
+# Verify installation
+subfinder -version
+```
+
+##### B. Install DNSx
+
+```bash
+# Install latest version
+go install -v github.com/projectdiscovery/dnsx/cmd/dnsx@latest
+
+# Verify installation
+dnsx -version
+```
+
+##### C. Install HTTPx
+
+```bash
+# Install latest version
+go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
+
+# Verify installation
+httpx -version
+```
+
+##### D. Install Nuclei
+
+```bash
+# Install latest version
+go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
+
+# Verify installation
+nuclei -version
+
+# Update nuclei templates (important!)
+nuclei -update-templates
+```
+
+---
+
+#### Method 2: Download Individual Binaries
+
+Download pre-compiled binaries manually if you don't have Go installed.
+
+##### A. Install Subfinder
+
+**Method 1: Using Go (Recommended)**
+```bash
+# Install latest version
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+
+# Verify installation
+subfinder -version
+```
+
+**Method 2: Download Binary**
+```bash
+# Linux
+wget https://github.com/projectdiscovery/subfinder/releases/latest/download/subfinder_2.6.3_linux_amd64.zip
+unzip subfinder_2.6.3_linux_amd64.zip
+sudo mv subfinder /usr/local/bin/
+sudo chmod +x /usr/local/bin/subfinder
+
+# macOS
+wget https://github.com/projectdiscovery/subfinder/releases/latest/download/subfinder_2.6.3_macOS_amd64.zip
+unzip subfinder_2.6.3_macOS_amd64.zip
+sudo mv subfinder /usr/local/bin/
+sudo chmod +x /usr/local/bin/subfinder
+```
+
+**Configure Subfinder API Keys (Optional but Recommended):**
+
+Subfinder works better with API keys for passive sources:
+
+```bash
+# Create config directory
+mkdir -p ~/.config/subfinder
+
+# Create provider-config.yaml
+nano ~/.config/subfinder/provider-config.yaml
+```
+
+Add API keys (get free keys from respective providers):
+```yaml
+binaryedge:
+  - your_binaryedge_api_key_here
+censys:
+  - your_censys_api_id:your_censys_api_secret
+shodan:
+  - your_shodan_api_key_here
+github:
+  - ghp_your_github_personal_access_token_here
+virustotal:
+  - your_virustotal_api_key_here
+```
+
+**Test Subfinder:**
+```bash
+subfinder -d example.com -silent
+# Should return subdomains of example.com
+```
+
+---
+
+#### B. Install DNSx
+
+**Method 1: Using Go (Recommended)**
+```bash
+# Install latest version
+go install -v github.com/projectdiscovery/dnsx/cmd/dnsx@latest
+
+# Verify installation
+dnsx -version
+```
+
+**Method 2: Download Binary**
+```bash
+# Linux
+wget https://github.com/projectdiscovery/dnsx/releases/latest/download/dnsx_1.1.6_linux_amd64.zip
+unzip dnsx_1.1.6_linux_amd64.zip
+sudo mv dnsx /usr/local/bin/
+sudo chmod +x /usr/local/bin/dnsx
+
+# macOS
+wget https://github.com/projectdiscovery/dnsx/releases/latest/download/dnsx_1.1.6_macOS_amd64.zip
+unzip dnsx_1.1.6_macOS_amd64.zip
+sudo mv dnsx /usr/local/bin/
+sudo chmod +x /usr/local/bin/dnsx
+```
+
+**Test DNSx:**
+```bash
+echo "example.com" | dnsx -silent
+# Should resolve example.com and show IP addresses
+```
+
+##### C. Install HTTPx (Continued from Method 2)
+
+```bash
+# Linux
+wget https://github.com/projectdiscovery/httpx/releases/latest/download/httpx_1.3.7_linux_amd64.zip
+unzip httpx_1.3.7_linux_amd64.zip
+sudo mv httpx /usr/local/bin/
+sudo chmod +x /usr/local/bin/httpx
+
+# macOS
+wget https://github.com/projectdiscovery/httpx/releases/latest/download/httpx_1.3.7_macOS_amd64.zip
+unzip httpx_1.3.7_macOS_amd64.zip
+sudo mv httpx /usr/local/bin/
+sudo chmod +x /usr/local/bin/httpx
+```
+
+**Test HTTPx:**
+```bash
+echo "https://example.com" | httpx -silent
+# Should probe example.com and return HTTP details
+```
+
+##### D. Install Nuclei (Optional but Recommended)
+
+```bash
+# Linux
+wget https://github.com/projectdiscovery/nuclei/releases/latest/download/nuclei_3.1.5_linux_amd64.zip
+unzip nuclei_3.1.5_linux_amd64.zip
+sudo mv nuclei /usr/local/bin/
+sudo chmod +x /usr/local/bin/nuclei
+
+# Update templates
+nuclei -update-templates
+
+# macOS
+wget https://github.com/projectdiscovery/nuclei/releases/latest/download/nuclei_3.1.5_macOS_amd64.zip
+unzip nuclei_3.1.5_macOS_amd64.zip
+sudo mv nuclei /usr/local/bin/
+sudo chmod +x /usr/local/bin/nuclei
+nuclei -update-templates
+```
+
+**Test Nuclei:**
+```bash
+echo "https://example.com" | nuclei -silent
+# Should scan example.com with nuclei templates
+```
+
+---
+
+#### Method 3: Automated Script (EASIEST for Docker/Linux)
+
+**🎯 Best for:** Docker deployments, Linux servers, first-time setup
+
+We provide a bash script that automatically downloads all ProjectDiscovery tools (DNSx, HTTPx, Nuclei) as Linux binaries. This is the fastest and easiest method!
+
+##### For Docker Users:
+
+The script is automatically included in your Docker container. Tools are downloaded when you build the container.
+
+**No action needed!** Just run:
+```bash
+docker-compose up --build
+```
+
+The Dockerfile will execute `download_tools.sh` during build, and all tools will be available at `/app/tools/`.
+
+##### For Linux/WSL Users (Manual Installation):
+
+If you're not using Docker, you can run the script manually:
+
+**Step 1: Navigate to Backend directory**
+```bash
+cd Vulnerability_Scanner/Backend
+```
+
+**Step 2: Make script executable**
+```bash
+chmod +x download_tools.sh
+```
+
+**Step 3: Create tools directory**
+```bash
+mkdir -p tools
+```
+
+**Step 4: Run the download script**
+```bash
+./download_tools.sh
+```
+
+**What the script does:**
+1. ✅ Downloads **DNSx** (latest stable version)
+2. ✅ Downloads **HTTPx** (latest stable version)
+3. ✅ Downloads **Nuclei** (latest stable version)
+4. ✅ Extracts binaries to `Backend/tools/` directory
+5. ✅ Sets executable permissions automatically
+6. ✅ Verifies installation
+
+**Script Output:**
+```
+Downloading Linux binaries for scanning tools...
+Downloading dnsx...
+✓ dnsx installed
+Downloading httpx...
+✓ httpx installed
+Downloading nuclei...
+✓ nuclei installed
+
+All tools installed successfully!
+-rwxr-xr-x 1 root root 12M Jan 12 14:30 dnsx
+-rwxr-xr-x 1 root root 15M Jan 12 14:30 httpx
+-rwxr-xr-x 1 root root 45M Jan 12 14:30 nuclei
+```
+
+**Step 5: Verify tools are working**
+```bash
+# Test DNSx
+./tools/dnsx -version
+
+# Test HTTPx
+./tools/httpx -version
+
+# Test Nuclei
+./tools/nuclei -version
+
+# Update Nuclei templates
+./tools/nuclei -update-templates
+```
+
+**Step 6: Add to Backend/.env**
+```bash
+# Add this line to your .env file
+echo 'TOOLS_DIR=/app/tools' >> .env
+```
+
+##### Script Contents (Backend/download_tools.sh):
+
+```bash
+#!/bin/bash
+# Download Linux binaries for ProjectDiscovery tools
+
+echo "Downloading Linux binaries for scanning tools..."
+
+cd /app/tools || exit 1
+
+# Download dnsx
+echo "Downloading dnsx..."
+curl -L https://github.com/projectdiscovery/dnsx/releases/download/v1.2.3/dnsx_1.2.3_linux_amd64.zip -o dnsx.zip
+unzip -o dnsx.zip
+chmod +x dnsx
+rm dnsx.zip
+echo "✓ dnsx installed"
+
+# Download httpx  
+echo "Downloading httpx..."
+curl -L https://github.com/projectdiscovery/httpx/releases/download/v1.3.7/httpx_1.3.7_linux_amd64.zip -o httpx.zip
+unzip -o httpx.zip
+chmod +x httpx
+rm httpx.zip
+echo "✓ httpx installed"
+
+# Download nuclei
+echo "Downloading nuclei..."
+curl -L https://github.com/projectdiscovery/nuclei/releases/download/v3.1.5/nuclei_3.1.5_linux_amd64.zip -o nuclei.zip
+unzip -o nuclei.zip
+chmod +x nuclei
+rm nuclei.zip
+echo "✓ nuclei installed"
+
+echo ""
+echo "All tools installed successfully!"
+ls -lh /app/tools/
+```
+
+##### Troubleshooting the Script:
+
+**Problem: "Permission denied" when running script**
+```bash
+# Solution: Make it executable
+chmod +x download_tools.sh
+./download_tools.sh
+```
+
+**Problem: "curl: command not found"**
+```bash
+# Solution: Install curl
+# Ubuntu/Debian:
+sudo apt update && sudo apt install curl unzip
+
+# CentOS/RHEL:
+sudo yum install curl unzip
+```
+
+**Problem: "tools directory not found"**
+```bash
+# Solution: Create the directory
+mkdir -p Backend/tools
+cd Backend
+./download_tools.sh
+```
+
+**Problem: "Failed to download"**
+```bash
+# Solution: Check internet connection and try again
+# Or download manually:
+cd Backend/tools
+
+# Download DNSx manually
+wget https://github.com/projectdiscovery/dnsx/releases/download/v1.2.3/dnsx_1.2.3_linux_amd64.zip
+unzip dnsx_1.2.3_linux_amd64.zip
+chmod +x dnsx
+
+# Repeat for httpx and nuclei
+```
+
+##### Updating Tools (Using Script):
+
+To update to the latest versions, simply edit the script to change version numbers and re-run:
+
+1. Open `download_tools.sh`
+2. Update version numbers in URLs (check GitHub releases)
+3. Run: `./download_tools.sh`
+4. Tools will be re-downloaded with latest versions
+
+---
+
+#### Comparison of Installation Methods
+
+| Method | Best For | Pros | Cons | Time |
+|--------|----------|------|------|------|
+| **Method 1: Go Install** | Local development, frequent updates | Latest versions, easy updates via `go install` | Requires Go, slower first install | ~5 min |
+| **Method 2: Manual Binary** | Specific version control, no Go | No Go required, specific versions | Manual updates, platform-specific | ~10 min |
+| **Method 3: Automated Script** | Docker, Linux servers, quick setup | **Fastest**, no Go needed, automated | Linux only, fixed versions in script | **~2 min** |
+
+**Recommendation:**
+- 🐳 **Docker users:** Method 3 (automatic during build)
+- 🐧 **Linux/WSL users:** Method 3 (run script manually)  
+- 💻 **Local development:** Method 1 (go install for easy updates)
+- 🍎 **macOS users:** Method 1 or 2 (script is Linux-only)
+
+---
+
+#### Configure Subfinder API Keys (Optional but Recommended)
+
+Subfinder works better with API keys for passive sources:
+
+```bash
+# Create config directory
+mkdir -p ~/.config/subfinder
+
+# Create provider-config.yaml
+nano ~/.config/subfinder/provider-config.yaml
+```
+
+Add API keys (get free keys from respective providers):
+```yaml
+binaryedge:
+  - your_binaryedge_api_key_here
+censys:
+  - your_censys_api_id:your_censys_api_secret
+shodan:
+  - your_shodan_api_key_here
+github:
+  - ghp_your_github_personal_access_token_here
+virustotal:
+  - your_virustotal_api_key_here
+```
+
+**Note:** Subfinder still needs to be installed separately using Method 1 or 2 above, as it's not included in the automated script.
+
+---
+
+### Installation Summary
+
+After using **any** of the above methods, you should have:
+
+- ✅ **Subfinder** - For subdomain discovery
+- ✅ **DNSx** - For DNS resolution  
+- ✅ **HTTPx** - For HTTP probing
+- ✅ **Nuclei** - For vulnerability scanning
+
+**Quick verification:**
+```bash
+# Check all tools are installed
+which subfinder && which dnsx && which httpx && which nuclei
+
+# Or if using script method:
+ls Backend/tools/
+# Should show: dnsx, httpx, nuclei
+
+# Test each tool
+subfinder -version
+dnsx -version
+httpx -version
+nuclei -version
+```
+
+---
+
+### Step 3: Verify Installation
+
+Run this comprehensive test to ensure everything works:
+
+```bash
+# Test Subfinder
+echo "Testing Subfinder..."
+subfinder -d example.com -silent | head -n 5
+
+# Test DNSx
+echo "Testing DNSx..."
+echo "example.com" | dnsx -silent -a -resp
+
+# Test HTTPx
+echo "Testing HTTPx..."
+echo "https://example.com" | httpx -silent -title -tech-detect
+
+# Test Nuclei (if installed)
+echo "Testing Nuclei..."
+echo "https://example.com" | nuclei -silent -tags cve
+
+# Test full pipeline
+echo "Testing Full Pipeline..."
+subfinder -d example.com -silent | dnsx -silent -a | httpx -silent -title
+```
+
+If all commands work without errors, your setup is complete!
+
+---
+
+### Step 4: Configure Backend for Subfinder
+
+The application expects tools to be in your PATH or in a specified `TOOLS_DIR`.
+
+**Option 1: System PATH (Recommended)**
+
+Tools are already in PATH if installed via `go install`:
+```bash
+which subfinder
+which dnsx
+which httpx
+which nuclei
+```
+
+**Option 2: Custom Tools Directory**
+
+If you prefer a custom directory:
+
+```bash
+# Create tools directory
+mkdir -p ~/security-tools/bin
+
+# Move or symlink tools
+ln -s $(which subfinder) ~/security-tools/bin/
+ln -s $(which dnsx) ~/security-tools/bin/
+ln -s $(which httpx) ~/security-tools/bin/
+ln -s $(which nuclei) ~/security-tools/bin/
+
+# Add to .env file
+echo 'TOOLS_DIR=/home/yourusername/security-tools/bin' >> Backend/.env
+```
+
+---
+
+### Step 4: Verify Complete Installation
+
+Run this comprehensive test:
+
+```bash
+# Test Subfinder
+echo "Testing Subfinder..."
+subfinder -d example.com -silent | head -n 5
+
+# Test DNSx
+echo "Testing DNSx..."
+echo "example.com" | dnsx -silent -a -resp
+
+# Test HTTPx
+echo "Testing HTTPx..."
+echo "https://example.com" | httpx -silent -title -tech-detect
+
+# Test Nuclei (if installed)
+echo "Testing Nuclei..."
+echo "https://example.com" | nuclei -silent -tags cve
+
+# Test full pipeline
+echo "Testing Full Pipeline..."
+subfinder -d example.com -silent | dnsx -silent -a | httpx -silent -title
+```
+
+If all commands work without errors, your setup is complete!
+
+---
+
+### Step 5: Configure Backend for Subfinder
+
+Ensure your `Backend/.env` file has the correct configuration:
+
+```env
+# Tools Directory (if not in PATH)
+TOOLS_DIR=/usr/local/bin
+
+# Or for custom directory
+# TOOLS_DIR=/home/yourusername/security-tools/bin
+
+# Subfinder Config (optional - uncomment if you created provider-config.yaml)
+# SUBFINDER_CONFIG=/home/yourusername/.config/subfinder/provider-config.yaml
+```
+
+---
+
+### How to Use Subfinder Pipeline
+
+#### Via Web Interface (Easiest Method):
+
+1. **Navigate to the scanner:** http://localhost:3000
+2. **Login or create an account**
+3. **Select "Subfinder" from the tool dropdown menu**
+4. **Enter target domain:** e.g., `example.com`
+5. **Click "Start Scan"**
+6. **Watch real-time results** stream in the terminal widget
+7. **View results** in the dashboard after scan completes
+
+#### Via Backend API:
+
+```bash
+# Get your JWT token first by logging in
+
+# Start Subfinder scan
+curl -X GET "http://localhost:5000/rescan/stream_subfinder_dnsx_httpx?domain=example.com" \
+  -H "Cookie: access_token_cookie=YOUR_JWT_TOKEN" \
+  --no-buffer
+```
+
+#### Via Command Line (Direct - For Testing):
+
+```bash
+# Full pipeline manually
+subfinder -d example.com -silent | \
+  dnsx -silent -a -resp | \
+  httpx -silent -title -tech-detect -status-code | \
+  tee results.txt
+```
+
+---
+
+### Troubleshooting Subfinder Pipeline
+
+#### Problem: "subfinder: command not found"
+
+**Solution:**
+```bash
+# Check if Go bin is in PATH
+echo $PATH | grep go
+
+# If not, add to ~/.bashrc or ~/.zshrc:
+export PATH=$PATH:$HOME/go/bin
+
+# Reload shell
+source ~/.bashrc
+
+# Or reinstall
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+```
+
+---
+
+#### Problem: "Permission denied"
+
+**Solution:**
+```bash
+# Make tools executable
+chmod +x $(which subfinder)
+chmod +x $(which dnsx)
+chmod +x $(which httpx)
+chmod +x $(which nuclei)
+```
+
+---
+
+#### Problem: "No results from subfinder"
+
+**Possible Causes & Solutions:**
+- **No API keys configured:** Add keys to `~/.config/subfinder/provider-config.yaml`
+- **Internet connection issues:** Check your network connection
+- **Domain has few subdomains:** Some domains genuinely have very few subdomains
+- **Rate limiting:** Try again after some time
+
+**Debug Mode:**
+```bash
+# Run with verbose output to see what's happening
+subfinder -d example.com -v
+```
+
+---
+
+#### Problem: "HTTPx timeout errors"
+
+**Solution:**
+```bash
+# Increase timeout and retries
+httpx -silent -timeout 10 -retry 2 -rate-limit 50
+
+# Or edit Backend/utils/subfinder_runner.py to add these flags
+```
+
+---
+
+#### Problem: "Nuclei templates outdated or missing"
+
+**Solution:**
+```bash
+# Update templates regularly
+nuclei -update-templates
+
+# Force update if above doesn't work
+nuclei -update-templates -ut
+
+# Check template directory
+ls ~/.nuclei-templates/
+```
+
+---
+
+#### Problem: "Pipeline error" or "Tool not found" in web interface
+
+**Solution:**
+1. **Check tool installation:**
+   ```bash
+   which subfinder && which dnsx && which httpx
+   ```
+
+2. **Check Backend logs:**
+   ```bash
+   docker logs flask-backend
+   # Or if running manually, check terminal output
+   ```
+
+3. **Verify .env configuration:**
+   ```bash
+   cat Backend/.env | grep TOOLS_DIR
+   ```
+
+4. **Restart backend:**
+   ```bash
+   docker-compose restart backend
+   # Or Ctrl+C and restart python main.py
+   ```
+
+---
+
+### Advanced Pipeline Configuration
+
+#### Custom Subfinder Command
+
+Edit `Backend/utils/subfinder_runner.py` to customize subfinder behavior:
+
+```python
+# Example customizations:
+cmd = [
+    'subfinder',
+    '-d', domain,
+    '-all',  # Use all sources (slower but more comprehensive)
+    '-recursive',  # Find recursive subdomains
+    '-timeout', '30',  # Increase timeout
+    '-o', output_file
+]
+```
+
+#### Custom DNSx Options
+
+```python
+# In Backend/utils/subfinder_runner.py
+dnsx_cmd = [
+    'dnsx',
+    '-silent',
+    '-a',  # Get A records
+    '-aaaa',  # Get AAAA records
+    '-cname',  # Get CNAME records
+    '-mx',  # Get MX records
+    '-resp',  # Show response
+    '-retry', '3',
+    '-rate-limit', '100'  # Limit DNS queries per second
+]
+```
+
+#### Custom HTTPx Options
+
+```python
+# In Backend/utils/subfinder_runner.py
+httpx_cmd = [
+    'httpx',
+    '-silent',
+    '-title',  # Get page title
+    '-tech-detect',  # Detect technologies
+    '-status-code',  # Show HTTP status
+    '-content-length',  # Show content length
+    '-follow-redirects',  # Follow redirects
+    '-timeout', '10',
+    '-threads', '50'  # Parallel threads
+]
+```
+
+---
+
+### Performance Optimization
+
+#### For Large Scans (1000+ subdomains):
+
+```bash
+# Use rate limiting to avoid getting blocked
+subfinder -d example.com -rate-limit 50
+
+# Use multiple threads for HTTPx
+httpx -threads 50 -rate-limit 100
+
+# Use custom resolvers for DNSx
+dnsx -resolver 8.8.8.8,1.1.1.1,8.8.4.4 -rate-limit 100
+```
+
+#### For Fast Scans (Quick Overview):
+
+```bash
+# Disable some checks
+httpx -silent -title -status-code
+# (Skip tech detection for speed)
+
+# Use fewer nuclei templates
+nuclei -tags cve,exposure -exclude low,info
+```
+
+---
+
+### What Each Tool Does
+
+#### Subfinder
+- **Searches 50+ passive sources** for subdomains
+- **Sources include:**
+  - Certificate Transparency logs (crt.sh, Censys)
+  - DNS aggregators (VirusTotal, SecurityTrails, AlienVault)
+  - Search engines (Google, Bing, Yahoo)
+  - APIs (Shodan, GitHub, etc.)
+- **Output:** List of potential subdomains
+
+#### DNSx
+- **Validates subdomains** by resolving DNS
+- **Filters out:**
+  - Non-existent domains
+  - Dead/inactive domains
+  - Wildcard responses
+- **Output:** Live subdomains with IP addresses
+
+#### HTTPx
+- **Probes for web servers** on HTTP/HTTPS
+- **Detects:**
+  - Live web services
+  - HTTP vs HTTPS
+  - Technologies used (frameworks, CMS, libraries)
+  - Server headers
+  - Page titles
+- **Output:** Web-enabled subdomains with metadata
+
+#### Nuclei (Optional)
+- **Scans for vulnerabilities** using 7000+ templates
+- **Checks for:**
+  - Known CVEs
+  - Misconfigurations
+  - Exposed services (databases, admin panels)
+  - Security headers missing
+- **Output:** Security findings with severity ratings
+
+---
+
+### File Locations Reference
+
+| Component | Config Location | Description |
+|-----------|----------------|-------------|
+| **Subfinder** | `~/.config/subfinder/provider-config.yaml` | API keys for data sources |
+| **Nuclei** | `~/.nuclei-templates/` | Vulnerability templates |
+| **DNSx** | No config needed | Uses system DNS by default |
+| **HTTPx** | No config needed | Uses default options |
+| **Backend Code** | `Backend/utils/subfinder_runner.py` | Pipeline orchestration |
+| **Backend Config** | `Backend/.env` | Tool paths and settings |
+
+---
+
+### Pipeline Flow Diagram
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                       User Input                                │
+│                    (example.com)                                │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Step 1: Subfinder - Passive Subdomain Discovery                │
+│  • Queries 50+ sources (crt.sh, VirusTotal, Shodan, etc.)      │
+│  • Output: api.example.com, blog.example.com, dev.example.com  │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Step 2: DNSx - DNS Resolution & Validation                     │
+│  • Resolves each subdomain                                      │
+│  • Filters out dead/invalid entries                             │
+│  • Output: api.example.com → 192.168.1.10                      │
+│            blog.example.com → 192.168.1.20                      │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Step 3: HTTPx - HTTP/HTTPS Probing                            │
+│  • Tests for web servers on each subdomain                      │
+│  • Detects technologies (WordPress, React, Nginx, etc.)         │
+│  • Gets titles, status codes, headers                           │
+│  • Output: api.example.com [200] [Nginx, Node.js]              │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Step 4: Nuclei - Vulnerability Scanning (Optional)             │
+│  • Runs 7000+ security templates                                │
+│  • Checks for CVEs, misconfigurations, exposures               │
+│  • Output: [CVE-2023-1234] Detected on api.example.com         │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  Step 5: MongoDB Storage                                        │
+│  • Structured JSON storage                                      │
+│  • Searchable and filterable                                    │
+│  • Historical tracking                                          │
+│  • PDF report generation                                        │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### Example Output
+
+**Subfinder Output:**
+```
+api.example.com
+blog.example.com
+dev.example.com
+admin.example.com
+mail.example.com
+```
+
+**DNSx Output:**
+```
+api.example.com [192.168.1.10]
+blog.example.com [192.168.1.20]
+dev.example.com [192.168.1.30]
+```
+
+**HTTPx Output:**
+```
+https://api.example.com [200] [API Gateway] [Nginx, Node.js]
+https://blog.example.com [200] [Example Blog] [WordPress, PHP]
+https://dev.example.com [401] [Dev Server] [React, Nginx]
+```
+
+**Final MongoDB Document:**
+```json
+{
+  "subdomain": "api.example.com",
+  "ip": "192.168.1.10",
+  "http_status": 200,
+  "http_title": "API Gateway",
+  "technologies": ["Nginx", "Node.js", "Express"],
+  "ssl": true,
+  "ssl_issuer": "Let's Encrypt",
+  "ports": [80, 443],
+  "timestamp": "2026-01-12T19:54:00Z",
+  "nuclei_findings": [
+    {
+      "template": "CVE-2023-1234",
+      "severity": "high",
+      "description": "Example vulnerability found"
+    }
+  ]
+}
+```
 
 ---
 
@@ -1697,7 +2718,7 @@ The authors and contributors are **not responsible** for misuse of this tool. Us
 
 ⭐ **Star this repository if you find it helpful!**
 
-**Last Updated:** January 7, 2026
+**Last Updated:** January 12, 2026
 
 ---
 

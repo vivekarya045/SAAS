@@ -1,3 +1,4 @@
+import React from "react";
 import {
   BarChart as BarIcon,
   ShieldCheck,
@@ -199,7 +200,7 @@ export default function Dashboard() {
             <CardContent className="space-y-3">
               {alerts
                 .sort((a, b) => {
-                  const order = { critical: 0, high: 1, medium: 2 };
+                  const order: Record<string, number> = { critical: 0, high: 1, medium: 2 };
                   return order[a.severity] - order[b.severity];
                 })
                 .slice(0, 10)
@@ -212,7 +213,7 @@ export default function Dashboard() {
                       <div className="flex-1">
                         <div className="flex items-center gap-2 mb-1">
                           <span className="font-medium text-white">{alert.domain}</span>
-                          <Badge variant="outline" className={getSeverityColor(alert.severity)}>
+                          <Badge className={getSeverityColor(alert.severity)}>
                             {alert.severity.toUpperCase()}
                           </Badge>
                         </div>

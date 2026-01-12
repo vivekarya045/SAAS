@@ -3,29 +3,41 @@ import subprocess
 import threading
 import time
 import re
+import shutil
+from .env_helper import is_docker, wrap_command, get_shell_flag
 
 ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
 
 def run_testssl_scan(target_url, timeout=60):
-    print("🔐 Running testssl.sh on:", target_url)
-
-    testssl_path = "/home/rahul/tools/testssl.sh/testssl.sh"
-    cmd = f"yes yes | {testssl_path} --fast {target_url}"
-    full_cmd = f"wsl -d Ubuntu-22.04 bash -c \"{cmd}\""
+    print("🔐 Running testssl.sh...")
+    
+    # Check if testssl.sh is available
+    testssl_cmd = shutil.which('testssl.sh') or shutil.which('testssl')
+    if not testssl_cmd:
+        print("⚠️ testssl.sh not found in PATH")
+        return "testssl.sh not installed"
+    
+    # Build command dynamically
+    cmd = wrap_command(['bash', '-c', f'yes yes | {testssl_cmd} --fast {target_url}'])
+    use_shell = get_shell_flag()
 
     process = subprocess.Popen(
-        full_cmd,
+        cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        shell=True
+        shell=use_shell
     )
 
     def timeout_killer(proc, t):
         time.sleep(t)
         if proc.poll() is None:
-            print("⏱️ Timeout: Killing testssl.sh process in WSL...")
-            subprocess.run("wsl pkill -f testssl", shell=True)
+            print("⏱️ Timeout: Killing testssl.sh process...")
+            try:
+                proc.terminate()
+                proc.wait(timeout=5)
+            except:
+                proc.kill()
 
     killer_thread = threading.Thread(target=timeout_killer, args=(process, timeout))
     killer_thread.start()
@@ -35,7 +47,10 @@ def run_testssl_scan(target_url, timeout=60):
         killer_thread.join()
     except Exception as e:
         print("❌ Error during execution:", e)
-        subprocess.run("wsl pkill -f testssl", shell=True)
+        try:
+            process.terminate()
+        except:
+            pass
         return
 
     output = stdout + ("\n" + stderr if stderr else "")

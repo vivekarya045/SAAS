@@ -5,6 +5,7 @@ from .automated_tools.wpscan import run_wpscan_custom
 from .automated_tools.nikto import run_nikto_scan
 from .automated_tools.curl import run_curl_scan
 from .automated_tools.dig import run_dig_custom
+from .automated_tools.whatweb import run_whatweb_scan
 # --------------------
 # TOOL-SPECIFIC FUNCTIONS
 # --------------------
@@ -45,6 +46,21 @@ def run_testssl(command):
     domain = command.strip().split()[-1]  # Extract domain
     run_testssl_scan(domain)  # Call imported custom function
 
+def run_whatweb(command):
+    print("🔍 Running WhatWeb...")
+    # Extract URL from command (last argument typically)
+    import re
+    match = re.search(r'(https?://\S+|\S+\.\S+)', command)
+    if match:
+        target_url = match.group(1)
+        # Add https:// if not present
+        if not target_url.startswith(('http://', 'https://')):
+            target_url = f'https://{target_url}'
+        return run_whatweb_scan(target_url)
+    else:
+        print("❌ Could not extract URL from WhatWeb command.")
+        return "Invalid URL"
+
 # --------------------
 # TOOL EXECUTOR
 # --------------------
@@ -63,6 +79,8 @@ def run_command(command):
         run_testssl(command)
     elif tool=="dig":
         run_dig_custom(command)
+    elif tool=="whatweb":
+        return run_whatweb(command)
     else:
         print(f"❌ Unknown tool: {tool}")
 

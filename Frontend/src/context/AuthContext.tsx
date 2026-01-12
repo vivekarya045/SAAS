@@ -98,16 +98,19 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 interface User {
   email: string;
   organization: string;
+  name?: string;
+  avatar?: string;
 }
 
 interface AuthContextType {
   user: User | null;
-  setUser: (user: User | null) => void; // ✅ add this
+  setUser: (user: User | null) => void;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
   isAuthenticated: boolean;
-  loading: boolean; // <-- new: so you know when it's fetching
+  loading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -125,7 +128,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (response.ok) {
           const data = await response.json();
-          setUser({ email: data.email, organization: data.organization });
+          setUser({ 
+            email: data.email, 
+            organization: data.organization,
+            name: data.name || data.email.split('@')[0],
+            avatar: data.avatar
+          });
         }
       } catch (error) {
         console.error('Failed to fetch user', error);
@@ -154,7 +162,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (userInfo.ok) {
       const data = await userInfo.json();
-      setUser({ email: data.email, organization: data.organization });
+      setUser({ 
+        email: data.email, 
+        organization: data.organization,
+        name: data.name || data.email.split('@')[0],
+        avatar: data.avatar
+      });
     }
   };
   
@@ -175,7 +188,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (userInfo.ok) {
       const data = await userInfo.json();
-      setUser({ email: data.email, organization: data.organization });
+      setUser({ 
+        email: data.email, 
+        organization: data.organization,
+        name: data.name || data.email.split('@')[0],
+        avatar: data.avatar
+      });
     }
   };
 
@@ -186,6 +204,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     setUser(null);
   };
+
+  const refreshUser = async () => {
+    try {
+      const response = await fetch('http://localhost:5000/auth/me', {
+        credentials: 'include',
+      });
+      if (response.ok) {
+        const data = await response.json();
+        setUser({ 
+          email: data.email, 
+          organization: data.organization,
+          name: data.name || data.email.split('@')[0],
+          avatar: data.avatar
+        });
+      }
+    } catch (error) {
+      console.error('Failed to refresh user', error);
+    }
+  };
   
   return (
     <AuthContext.Provider
@@ -195,8 +232,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         setUser,
         logout,
+        refreshUser,
         isAuthenticated: !!user,
-        loading, // provide loading state
+        loading,
       }}
     >
       {children}

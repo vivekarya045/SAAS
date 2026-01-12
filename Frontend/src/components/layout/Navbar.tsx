@@ -268,10 +268,14 @@ export function Navbar() {
 
                       {/* Menu Items */}
                       <div className="pt-3 space-y-1">
-                        <button className="w-full flex items-center space-x-2 px-3 py-2 text-sm text-gray-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors text-left">
+                        <Link 
+                          to="/profile"
+                          onClick={() => setIsUserMenuOpen(false)}
+                          className="w-full flex items-center space-x-2 px-3 py-2 text-sm text-gray-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors text-left"
+                        >
                           <User className="w-4 h-4" />
                           <span>Profile</span>
-                        </button>
+                        </Link>
 
                         <button
                           onClick={() => {

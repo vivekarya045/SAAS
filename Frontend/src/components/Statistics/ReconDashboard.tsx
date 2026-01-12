@@ -238,30 +238,81 @@ const aggregatedTrendData = weeklyTrendData.map((item) => ({
     ? data.filter(item => item.subdomain && item.subdomain.includes(selectedDomain))
     : data;
 
-  // Calculate statistics
+  // Calculate statistics - ENHANCED
   const stats = {
     totalSubdomains: data.length,
-    activeSubdomains: data.filter(item => item.httpx_status_code && item.httpx_status_code >= 200 && item.httpx_status_code < 400).length,
-    withCertificates: data.filter(item => item.httpx_tls_probe_status).length,
+    activeSubdomains: data.filter(item => {
+      // Check if httpx_status_code exists and is a valid response
+      return item.httpx_status_code && 
+             (item.httpx_status_code >= 200 && item.httpx_status_code < 600);
+    }).length,
+    withCertificates: data.filter(item => {
+      // Check for TLS/Certificate presence
+      return item.httpx_tls_probe_status || 
+             item.httpx_tls_issuer_cn || 
+             item.httpx_tls_not_after ||
+             (item.httpx_url && item.httpx_url.includes('https://'));
+    }).length,
     expiringCerts: data.filter(item => {
       if (!item.httpx_tls_not_after) return false;
-      const expiryDate = new Date(item.httpx_tls_not_after);
-      const now = new Date();
-      const daysUntilExpiry = (expiryDate - now) / (1000 * 60 * 60 * 24);
-      return daysUntilExpiry <= 60 && daysUntilExpiry > 0;
+      try {
+        const expiryDate = new Date(item.httpx_tls_not_after);
+        const now = new Date();
+        const daysUntilExpiry = (expiryDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+        return daysUntilExpiry <= 60 && daysUntilExpiry > 0;
+      } catch (e) {
+        return false;
+      }
     }).length
   };
 
-  // Technology distribution
+  // Technology distribution - ENHANCED DATA EXTRACTION
   const techDistribution = {};
+  const portDistribution = {};
+  
   data.forEach(item => {
+    // Extract technologies from multiple possible fields
     if (item.httpx_tech && Array.isArray(item.httpx_tech)) {
       item.httpx_tech.forEach(tech => {
-        techDistribution[tech] = (techDistribution[tech] || 0) + 1;
+        if (tech && tech.trim()) {
+          techDistribution[tech] = (techDistribution[tech] || 0) + 1;
+        }
       });
     }
-    if (item.httpx_webserver) {
-      techDistribution[item.httpx_webserver] = (techDistribution[item.httpx_webserver] || 0) + 1;
+    
+    // Check for webserver field
+    if (item.httpx_webserver && typeof item.httpx_webserver === 'string') {
+      if (item.httpx_webserver.trim()) {
+        techDistribution[item.httpx_webserver] = (techDistribution[item.httpx_webserver] || 0) + 1;
+      }
+    }
+    
+    // Check for any technology field variations
+    Object.keys(item).forEach(key => {
+      if (key.includes('tech') && key !== 'httpx_tech' && Array.isArray(item[key])) {
+        item[key].forEach((tech: any) => {
+          if (tech && typeof tech === 'string' && tech.trim()) {
+            techDistribution[tech] = (techDistribution[tech] || 0) + 1;
+          }
+        });
+      }
+    });
+    
+    // Extract ports from multiple possible fields
+    if (item.httpx_port) {
+      const port = item.httpx_port.toString();
+      portDistribution[port] = (portDistribution[port] || 0) + 1;
+    }
+    
+    // Also check for httpx_url port
+    if (item.httpx_url) {
+      try {
+        const url = new URL(item.httpx_url);
+        const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+        portDistribution[port] = (portDistribution[port] || 0) + 1;
+      } catch (e) {
+        // Ignore URL parsing errors
+      }
     }
   });
 
@@ -269,22 +320,13 @@ const aggregatedTrendData = weeklyTrendData.map((item) => ({
     .sort(([,a], [,b]) => b - a)
     .slice(0, 8)
     .map(([name, count], index) => ({
-      name,
+      name: String(name).substring(0, 30),
       count,
       color: [
         '#3b82f6', '#10b981', '#f59e0b', '#ef4444',
         '#8b5cf6', '#06b6d4', '#22c55e', '#6366f1'
       ][index % 8]
     }));
-
-  // Port distribution
-  const portDistribution = {};
-  data.forEach(item => {
-    if (item.httpx_port) {
-      const port = item.httpx_port.toString();
-      portDistribution[port] = (portDistribution[port] || 0) + 1;
-    }
-  });
 
   const topPorts = Object.entries(portDistribution)
     .sort(([,a], [,b]) => b - a)
@@ -300,25 +342,34 @@ const aggregatedTrendData = weeklyTrendData.map((item) => ({
     }
   });
 
-  // Certificate expiry warnings
+  // Certificate expiry warnings - ENHANCED
   const certificateWarnings = data
     .filter(item => {
       if (!item.httpx_tls_not_after) return false;
-      const expiryDate = new Date(item.httpx_tls_not_after);
-      const now = new Date();
-      const daysUntilExpiry = (expiryDate - now) / (1000 * 60 * 60 * 24);
-      return daysUntilExpiry <= 90 && daysUntilExpiry > 0;
+      try {
+        const expiryDate = new Date(item.httpx_tls_not_after);
+        const now = new Date();
+        const daysUntilExpiry = (expiryDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+        return daysUntilExpiry <= 90 && daysUntilExpiry > 0;
+      } catch (e) {
+        return false;
+      }
     })
     .map(item => {
-      const expiryDate = new Date(item.httpx_tls_not_after);
-      const now = new Date();
-      const daysUntilExpiry = Math.ceil((expiryDate - now) / (1000 * 60 * 60 * 24));
-      return {
-        subdomain: item.subdomain,
-        expiry: item.httpx_tls_not_after,
-        daysLeft: daysUntilExpiry
-      };
+      try {
+        const expiryDate = new Date(item.httpx_tls_not_after);
+        const now = new Date();
+        const daysUntilExpiry = Math.ceil((expiryDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+        return {
+          subdomain: item.subdomain || 'Unknown',
+          expiry: item.httpx_tls_not_after,
+          daysLeft: daysUntilExpiry
+        };
+      } catch (e) {
+        return null;
+      }
     })
+    .filter((item): item is {subdomain: string; expiry: string; daysLeft: number} => item !== null)
     .sort((a, b) => a.daysLeft - b.daysLeft);
 
   const exportData = (format) => {
@@ -767,42 +818,69 @@ const aggregatedTrendData = weeklyTrendData.map((item) => ({
         </TableHeader>
 
         <TableBody>
-          {filteredData.slice(0, 50).map((item, index) => (
-            <TableRow key={index} className="border-slate-700 hover:bg-slate-700/50 transition">
-              <TableCell className="text-blue-400 font-mono text-sm truncate max-w-[200px]">{item.subdomain}</TableCell>
-              <TableCell className="text-slate-300 font-mono text-sm">
-                {item.dnsx_a ? item.dnsx_a.slice(0, 2).join(', ') : 'N/A'}
-              </TableCell>
-              <TableCell>
-                {item.httpx_status_code ? (
-                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                    item.httpx_status_code >= 200 && item.httpx_status_code < 300
-                      ? 'bg-green-900 text-green-300'
-                      : item.httpx_status_code >= 300 && item.httpx_status_code < 400
-                      ? 'bg-yellow-900 text-yellow-300'
-                      : 'bg-red-900 text-red-300'
-                  }`}>
-                    {item.httpx_status_code}
-                  </span>
-                ) : (
-                  <span className="text-slate-500 text-xs">No response</span>
-                )}
-              </TableCell>
-              <TableCell className="text-slate-300 text-sm max-w-[220px] truncate">
-                {item.httpx_title || 'N/A'}
-              </TableCell>
-              <TableCell className="text-slate-300 text-sm truncate">
-                {item.httpx_tech ? item.httpx_tech.slice(0, 2).join(', ') : 'N/A'}
-              </TableCell>
-              <TableCell>
-                {item.httpx_tls_probe_status ? (
-                  <span className="text-green-400">✓</span>
-                ) : (
-                  <span className="text-slate-500">✗</span>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
+          {filteredData.slice(0, 50).map((item, index) => {
+            // Extract IP addresses safely
+            const ips = item.dnsx_a ? 
+              (Array.isArray(item.dnsx_a) ? item.dnsx_a.slice(0, 2).join(', ') : item.dnsx_a) :
+              (item.dnsx_host ? item.dnsx_host : 'N/A');
+            
+            // Extract title safely
+            const title = item.httpx_title || item.title || 'N/A';
+            
+            // Extract technologies safely
+            const techs = item.httpx_tech ?
+              (Array.isArray(item.httpx_tech) ? item.httpx_tech.slice(0, 2).join(', ') : item.httpx_tech) :
+              (item.technology ? item.technology : 'N/A');
+            
+            // Extract status code safely
+            const statusCode = item.httpx_status_code || item.status_code || 'N/A';
+            
+            // Determine if TLS is enabled
+            const hasTLS = item.httpx_tls_probe_status || 
+                          (item.httpx_url && item.httpx_url.includes('https://')) ||
+                          item.httpx_tls_issuer_cn;
+            
+            return (
+              <TableRow key={index} className="border-slate-700 hover:bg-slate-700/50 transition">
+                <TableCell className="text-blue-400 font-mono text-sm truncate max-w-[200px]">
+                  {item.subdomain || 'Unknown'}
+                </TableCell>
+                <TableCell className="text-slate-300 font-mono text-sm">
+                  {ips}
+                </TableCell>
+                <TableCell>
+                  {statusCode !== 'N/A' ? (
+                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                      statusCode >= 200 && statusCode < 300
+                        ? 'bg-green-900 text-green-300'
+                        : statusCode >= 300 && statusCode < 400
+                        ? 'bg-yellow-900 text-yellow-300'
+                        : statusCode >= 400 && statusCode < 500
+                        ? 'bg-orange-900 text-orange-300'
+                        : 'bg-red-900 text-red-300'
+                    }`}>
+                      {statusCode}
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 text-xs">No response</span>
+                  )}
+                </TableCell>
+                <TableCell className="text-slate-300 text-sm max-w-[220px] truncate">
+                  {title}
+                </TableCell>
+                <TableCell className="text-slate-300 text-sm truncate">
+                  {techs}
+                </TableCell>
+                <TableCell>
+                  {hasTLS ? (
+                    <span className="text-green-400 font-bold">✓</span>
+                  ) : (
+                    <span className="text-slate-500">✗</span>
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </div>

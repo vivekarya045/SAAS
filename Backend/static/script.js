@@ -1,4 +1,4 @@
-// Theme handling
+﻿// Theme handling
 let currentTheme = localStorage.getItem('theme') || 'light';
 
 // Set initial theme
@@ -110,7 +110,7 @@ function renderReport(data) {
                     <div class="col-md-4">
                         <div class="card text-bg-light border-danger h-100">
                             <div class="card-body">
-                                <h5 class="card-title">🔔 Certificates Expiring Soon</h5>
+                                <h5 class="card-title">ðŸ”” Certificates Expiring Soon</h5>
                                 <p class="fs-4 fw-semibold">${expiringSoon.length}</p>
                                 ${renderDomainPopupButton(expiringSoon, "Expiring Soon Domains")}
                             </div>
@@ -119,7 +119,7 @@ function renderReport(data) {
                     <div class="col-md-4">
                         <div class="card text-bg-light border-warning h-100">
                             <div class="card-body">
-                                <h5 class="card-title">🌐 HTTP Service Unavailable</h5>
+                                <h5 class="card-title">ðŸŒ HTTP Service Unavailable</h5>
                                 <p class="fs-4 fw-semibold">${httpsOnly.length}</p>
                                 ${renderDomainPopupButton(httpsOnly, "No HTTP Domains", "https")}
                             </div>
@@ -128,7 +128,7 @@ function renderReport(data) {
                     <div class="col-md-4">
                         <div class="card text-bg-light border-warning h-100">
                             <div class="card-body">
-                                <h5 class="card-title">🔓 Insecure (HTTP Only)</h5>
+                                <h5 class="card-title">ðŸ”“ Insecure (HTTP Only)</h5>
                                 <p class="fs-4 fw-semibold">${httpOnly.length}</p>
                                 ${renderDomainPopupButton(httpOnly, "HTTP Only Domains", "http")}
                             </div>
@@ -137,7 +137,7 @@ function renderReport(data) {
                     <div class="col-md-4">
                         <div class="card text-bg-light border-danger h-100">
                             <div class="card-body">
-                                <h5 class="card-title">🛑 Certificate Expired</h5>
+                                <h5 class="card-title">ðŸ›‘ Certificate Expired</h5>
                                 <p class="fs-4 fw-semibold">${certExpired}</p>
                                 ${renderDomainPopupButton(certExpiredDomains, "Expired Certificate Domains", "http")}
                             </div>
@@ -146,7 +146,7 @@ function renderReport(data) {
                     <div class="col-md-4">
                         <div class="card text-bg-light border-warning h-100">
                             <div class="card-body">
-                                <h5 class="card-title">🔐 Certificate Verification Failed</h5>
+                                <h5 class="card-title">ðŸ” Certificate Verification Failed</h5>
                                 <p class="fs-4 fw-semibold">${totalInvalidCert}</p>
                                 ${renderDomainPopupButton(totalInvalidCertDomains, "Invalid Certificate Domains", "http")}
                             </div>
@@ -211,7 +211,7 @@ function renderReport(data) {
         <div class="row g-3">
             <div class="col-md-4">
             <div class="d-flex align-items-center">
-                <span class="badge bg-success me-3" style="width: 2.2rem; height: 2.2rem; display: flex; align-items: center; justify-content: center;">✅</span>
+                <span class="badge bg-success me-3" style="width: 2.2rem; height: 2.2rem; display: flex; align-items: center; justify-content: center;">âœ…</span>
                 <div>
                 <strong>OK</strong><br>
                 All checks passed: HTTP/HTTPS responses are 200, certificate is valid & not expiring soon.
@@ -220,7 +220,7 @@ function renderReport(data) {
             </div>
             <div class="col-md-4">
             <div class="d-flex align-items-center">
-                <span class="badge bg-warning text-dark me-3" style="width: 2.2rem; height: 2.2rem; display: flex; align-items: center; justify-content: center;">⚠️</span>
+                <span class="badge bg-warning text-dark me-3" style="width: 2.2rem; height: 2.2rem; display: flex; align-items: center; justify-content: center;">âš ï¸</span>
                 <div>
                 <strong>Warning</strong><br>
                 One or more issues: non-200 responses or certificate expiring soon.
@@ -229,7 +229,7 @@ function renderReport(data) {
             </div>
             <div class="col-md-4">
             <div class="d-flex align-items-center">
-                <span class="badge bg-danger me-3" style="width: 2.2rem; height: 2.2rem; display: flex; align-items: center; justify-content: center;">❌</span>
+                <span class="badge bg-danger me-3" style="width: 2.2rem; height: 2.2rem; display: flex; align-items: center; justify-content: center;">âŒ</span>
                 <div>
                 <strong>Error</strong><br>
                 Certificate is missing or invalid, HTTPS is broken.
@@ -357,7 +357,7 @@ function renderReport(data) {
         card.innerHTML = `
             <div class="card-body" id="card-${item.domain.replace(/\W/g, '-')}" data-domain="${item.domain}">
                 <h5 class="card-title d-flex align-items-center">
-                    <span class="status-icon me-2">${statusOk ? "✅" : "⚠️"}</span>
+                    <span class="status-icon me-2">${statusOk ? "âœ…" : "âš ï¸"}</span>
                     <span class="domain-name">${formatDomainName(item.domain)}</span>
                 </h5>
                 <h6 class="card-subtitle mb-2 text-muted d-flex align-items-center">
@@ -443,11 +443,11 @@ function renderHttpStatus(httpArray) {
     
     const code = httpArray[0];
     let badgeClass = 'bg-success';
-    let icon = '✅';
+    let icon = 'âœ…';
     
     if (code !== 200) {
         badgeClass = 'bg-danger';
-        icon = '❌';
+        icon = 'âŒ';
     }
     
     return `<span class="badge ${badgeClass}">${icon} ${code}</span>`;
@@ -464,17 +464,17 @@ function renderCertStatus(certArray) {
         const diffDays = (expiryDate - now) / (1000 * 60 * 60 * 24);
         
         let badgeClass = 'bg-success';
-        let icon = '🔒';
+        let icon = 'ðŸ”’';
         let formattedDate = new Date(certArray[1]).toLocaleDateString();
         
         if (diffDays < 30) {
             badgeClass = 'bg-warning';
-            icon = '⚠️';
+            icon = 'âš ï¸';
         }
         
         return `<span class="badge ${badgeClass}">${icon} ${formattedDate}</span>`;
     } else {
-        return `<span class="badge bg-danger">❌ Missing</span>`;
+        return `<span class="badge bg-danger">âŒ Missing</span>`;
     }
 }
 
@@ -577,7 +577,7 @@ function showCertModal(cert) {
     if (cert.error) {
         certBody.innerHTML = `
             <div class="text-danger">
-                ❌ Error retrieving certificate:<br>
+                âŒ Error retrieving certificate:<br>
                 <code>${cert.error}</code>
             </div>
         `;
@@ -601,7 +601,7 @@ function showCertModal(cert) {
             <div class="cert-header mb-4">
                 <h4 class="text-info">${cert.subject_common_name}</h4>
                 <div class="cert-status ${validToDate < now ? 'expired' : 'valid'}">
-                    ${validToDate < now ? '❌ Expired' : '✅ Valid'}
+                    ${validToDate < now ? 'âŒ Expired' : 'âœ… Valid'}
                 </div>
             </div>
             
@@ -645,9 +645,9 @@ function showCertModal(cert) {
     content += `
         <div class="mt-4 pt-3 border-top">
             <button class="btn btn-sm btn-outline-secondary me-2" type="button" data-bs-toggle="collapse" data-bs-target="#rawCertCollapse">
-                🔍 Show Raw
+                ðŸ” Show Raw
             </button>
-            <button class="btn btn-sm btn-outline-dark" onclick="copyRawCertJSON()">📋 Copy Raw to Clipboard</button>
+            <button class="btn btn-sm btn-outline-dark" onclick="copyRawCertJSON()">ðŸ“‹ Copy Raw to Clipboard</button>
 
             <div class="collapse mt-2" id="rawCertCollapse">
                 <pre id="rawCertData" style="background-color: var(--bg-secondary); padding: 1em; border: 1px solid var(--border-color); max-height: 300px; overflow-y: auto;">${rawJSON}</pre>
@@ -800,7 +800,7 @@ function copyRawCertJSON() {
             toast.innerHTML = `
                 <div class="toast show" role="alert" aria-live="assertive" aria-atomic="true">
                     <div class="toast-header">
-                        <strong class="me-auto">✅ Success</strong>
+                        <strong class="me-auto">âœ… Success</strong>
                         <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
                     </div>
                     <div class="toast-body">
@@ -815,7 +815,7 @@ function copyRawCertJSON() {
                 toast.remove();
             }, 3000);
         })
-        .catch(() => alert("❌ Failed to copy."));
+        .catch(() => alert("âŒ Failed to copy."));
 }
 
 let isScanning = false; // Add a flag to track scan status
@@ -835,17 +835,17 @@ document.getElementById("rescanBtn").addEventListener("click", () => {
     logBox.textContent = "Starting scan...\n";
     modal.show();
 
-    const source = new EventSource("/rescan/stream");
+    const source = new EventSource("/rescan/stream?domain=iitm.ac.in");
 
     source.onmessage = function (event) {
         logBox.textContent += event.data + "\n";
         logBox.scrollTop = logBox.scrollHeight;
 
-        if (event.data.startsWith("✅ Rescan complete") || event.data.startsWith("[!] Scan stopped") || event.data.startsWith("[!] Scan already in progress")) {
+        if (event.data.startsWith("âœ… Rescan complete") || event.data.startsWith("[!] Scan stopped") || event.data.startsWith("[!] Scan already in progress")) {
             source.close();
             isScanning = false;
 
-            if (event.data.startsWith("✅ Rescan complete")) {
+            if (event.data.startsWith("âœ… Rescan complete")) {
                 setTimeout(() => {
                     modal.hide();
                     loadResults(); // Refresh the results table

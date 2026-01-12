@@ -1,4 +1,4 @@
-
+﻿
 from dotenv import load_dotenv
 import os
 
@@ -396,7 +396,7 @@ def results():
         },
         {"$replaceRoot": {"newRoot": "$latest"}},
         {"$sort": {"domain": 1}},
-        {"$project": {"_id": 0}}  # 👈 ensures ObjectId is removed
+        {"$project": {"_id": 0}}  # ðŸ‘ˆ ensures ObjectId is removed
     ]
 
     results = list(collection.aggregate(pipeline))
@@ -464,7 +464,7 @@ def register():
         app.logger.exception(f'Registration error for {email}: {e}')
         return jsonify({'error': f'Registration failed: {str(e)}'}), 500
 
-    # ✅ Generate OTP and save:
+    # âœ… Generate OTP and save:
     otp = user.set_otp()
 
  
@@ -513,7 +513,7 @@ def login():
     if not user or not user.check_password(password):
         return jsonify({'error': 'Invalid email or password'}), 401
 
-    # ✅ Block unverified user
+    # âœ… Block unverified user
     if not user.is_verified:
         return jsonify({'error': 'Please verify your email first.'}), 403
 
@@ -546,19 +546,19 @@ def verify_otp():
     if not success:
         return jsonify({'error': message}), 400
 
-    # ✅ Optionally update last login timestamp
+    # âœ… Optionally update last login timestamp
     user.last_login = datetime.utcnow()
     user.update()
 
-    # ✅ Create JWT and set it in cookie
+    # âœ… Create JWT and set it in cookie
     access_token = create_access_token(identity=str(user._id))
     resp = jsonify({
-        'message': '✅ Email verified and logged in!',
+        'message': 'âœ… Email verified and logged in!',
         'user': user.to_dict()
     })
     set_access_cookies(resp, access_token)
 
-    # ✅ Return the SAME response — so cookie is included!
+    # âœ… Return the SAME response â€” so cookie is included!
     return resp, 200
 
 
@@ -566,7 +566,7 @@ def verify_otp():
 @app.route('/auth/logout', methods=['POST'])
 def logout():
     resp = jsonify({'message': 'Logged out'})
-    # ✅ Clear the cookie
+    # âœ… Clear the cookie
     unset_jwt_cookies(resp)
     return resp, 200
 
@@ -588,19 +588,20 @@ def test():
 
 @app.route("/rescan/stream_subfinder_dnsx_httpx")
 def rescan_stream_subfinder_dnsx_httpx():
-    # ✅ 1️⃣ Verify JWT from cookie
+    # âœ… 1ï¸âƒ£ Verify JWT from cookie
     verify_jwt_in_request()
     user_id = get_jwt_identity()
     user = User.find_by_id(user_id)
     if not user:
         return jsonify({"error": "User not found"}), 404
 
-    # ✅ 2️⃣ Validate domain
-    domain = request.args.get("domain")
+    # âœ… 2ï¸âƒ£ Validate domain
+    domain = request.args.get("domain", "").strip()
+    domain = domain.replace(",", ".").replace(" ", "")
     if not domain:
         return jsonify({"error": "Missing domain parameter"}), 400
 
-    if not domain.endswith(user.organization):
+    if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
         return jsonify({
             "error": f"You can only scan domains ending with {user.organization}"
         }), 403
@@ -617,7 +618,7 @@ def rescan_stream_subfinder_dnsx_httpx():
             while True:
                 try:
                     message = next(scan)
-                    # ✅ Add data: exactly once here
+                    # âœ… Add data: exactly once here
                     yield f"data: {message}\n\n"
                     last_sent = time.time()
 
@@ -639,26 +640,27 @@ def rescan_stream_subfinder_dnsx_httpx():
             yield f'data: {{"type":"error","message":"Could not start pipeline: {str(e)}"}}\n\n'
 
 
-    # ✅ 4️⃣ Return SSE response
+    # âœ… 4ï¸âƒ£ Return SSE response
     return Response(generate(), mimetype="text/event-stream")
 
 
 
 @app.route("/rescan/stream_subfinder_dnsx_httpx1")
 def rescan_stream_subfinder_dnsx_httpx1():
-    # ✅ 1️⃣ Verify JWT from cookie
+    # âœ… 1ï¸âƒ£ Verify JWT from cookie
     verify_jwt_in_request()
     user_id = get_jwt_identity()
     user = User.find_by_id(user_id)
     if not user:
         return jsonify({"error": "User not found"}), 404
 
-    # ✅ 2️⃣ Validate domain
-    domain = request.args.get("domain")
+    # âœ… 2ï¸âƒ£ Validate domain
+    domain = request.args.get("domain", "").strip()
+    domain = domain.replace(",", ".").replace(" ", "")
     if not domain:
         return jsonify({"error": "Missing domain parameter"}), 400
 
-    if not domain.endswith(user.organization):
+    if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
         return jsonify({
             "error": f"You can only scan domains ending with {user.organization}"
         }), 403
@@ -675,7 +677,7 @@ def rescan_stream_subfinder_dnsx_httpx1():
             while True:
                 try:
                     message = next(scan)
-                    # ✅ Add data: exactly once here
+                    # âœ… Add data: exactly once here
                     yield f"data: {message}\n\n"
                     last_sent = time.time()
 
@@ -697,7 +699,7 @@ def rescan_stream_subfinder_dnsx_httpx1():
             yield f'data: {{"type":"error","message":"Could not start pipeline: {str(e)}"}}\n\n'
 
 
-    # ✅ 4️⃣ Return SSE response
+    # âœ… 4ï¸âƒ£ Return SSE response
     return Response(generate(), mimetype="text/event-stream")
 
 @app.route('/api/getPorts', methods=['GET'])
@@ -713,7 +715,7 @@ def get_ports():
     if not doc:
         return jsonify({"error": "No record found for this domain"}), 404
 
-    # ✅ Extract ports from nested nmap field
+    # âœ… Extract ports from nested nmap field
     open_ports = doc.get("nmap", {}).get("open_ports", [])
 
     return jsonify({"open_ports": open_ports}), 200
@@ -731,7 +733,7 @@ def get_ffuf():
     if not doc:
         return jsonify({"error": "No record found for this domain"}), 404
 
-    # ✅ Extract ffuf results
+    # âœ… Extract ffuf results
     ffuf_results = doc.get("ffuf", {}).get("results", [])
 
     return jsonify({"ffuf": {"results": ffuf_results}}), 200
@@ -750,7 +752,7 @@ def get_ports_subfinder():
     if not doc:
         return jsonify({"error": "No record found for this domain"}), 404
 
-    # ✅ Extract ports from nested nmap field
+    # âœ… Extract ports from nested nmap field
     open_ports = doc.get("nmap", {}).get("open_ports", [])
 
     return jsonify({"open_ports": open_ports}), 200
@@ -762,13 +764,13 @@ def get_zap_alerts():
     if not domain:
         return jsonify({"error": "Missing 'subdomain' parameter"}), 400
 
-    # ✅ Find document with this domain
+    # âœ… Find document with this domain
     doc = collection.find_one({"domain": domain})
 
     if not doc:
         return jsonify({"error": "No record found for this domain"}), 404
 
-    # ✅ Extract alerts from nested zap field
+    # âœ… Extract alerts from nested zap field
     alerts = doc.get("zap", {}).get("alerts", [])
 
     return jsonify({"alerts": alerts}), 200
@@ -838,23 +840,27 @@ def scan_subdomain_zap():
 
 @app.route("/rescan/stream")
 def rescan_stream():
-    # ✅ 1. Verify JWT from cookie
+    # âœ… 1. Verify JWT from cookie
     verify_jwt_in_request()
     user_id = get_jwt_identity()
     user = User.find_by_id(user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
 
-    # ✅ 2. Validate domain param
-    domain = request.args.get('domain')
+    # âœ… 2. Validate domain param
+    domain = request.args.get('domain', '').strip()
+    domain = domain.replace(',', '.').replace(' ', '')
     if not domain:
         return jsonify({'error': 'Missing domain parameter'}), 400
+    
+    if not all(c.isalnum() or c in '.-' for c in domain):
+        return jsonify({'error': f'Invalid domain format: {domain}'}), 400
 
-    if not domain.endswith(user.organization):
+    if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
    
         return jsonify({'error': f'You can only scan domains ending with {user.organization}'}), 403
 
-    # ✅ 3. Streaming generator with heartbeat
+    # âœ… 3. Streaming generator with heartbeat
     def generate():
         yield ": connected\n\n"  # immediate connection ping
         last_sent = time.time()
@@ -875,24 +881,24 @@ def rescan_stream():
                 last_sent = time.time()
 
             except StopIteration:
-                # ✅ End of scan: send a final done marker
+                # âœ… End of scan: send a final done marker
                 yield 'data: {"type":"done","message":"Scan complete"}\n\n'
                 break
 
             except Exception as e:
-                # ✅ If scan crashes: send error
+                # âœ… If scan crashes: send error
                 yield f'data: {{"type":"error","message":"{str(e)}"}}\n\n'
                 break
 
-            # ✅ Heartbeat: if no data in 10s, send comment
+            # âœ… Heartbeat: if no data in 10s, send comment
             if time.time() - last_sent > 10:
                 yield ": keep-alive\n\n"
                 last_sent = time.time()
 
-            # ✅ Small sleep avoids busy loop
+            # âœ… Small sleep avoids busy loop
             time.sleep(1)
 
-    # ✅ 4. Return properly as SSE response
+    # âœ… 4. Return properly as SSE response
     return Response(generate(), mimetype="text/event-stream")
 
 @app.route('/api/scan_ffuf', methods=['POST'])
@@ -945,3 +951,6 @@ def scan_ffuf():
 #     app.run(debug=True)
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
+
+
+

@@ -5,6 +5,14 @@ echo "Downloading Linux binaries for scanning tools..."
 
 cd /app/tools || exit 1
 
+# Download Subfinder
+echo "Downloading Subfinder..."
+curl -L https://github.com/projectdiscovery/subfinder/releases/download/v2.6.3/subfinder_2.6.3_linux_amd64.zip -o subfinder.zip
+unzip -o subfinder.zip
+chmod +x subfinder
+rm subfinder.zip
+echo "✓ Subfinder installed"
+
 # Download dnsx
 echo "Downloading dnsx..."
 curl -L https://github.com/projectdiscovery/dnsx/releases/download/v1.2.3/dnsx_1.2.3_linux_amd64.zip -o dnsx.zip

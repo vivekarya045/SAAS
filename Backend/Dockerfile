@@ -32,6 +32,10 @@ ENV FLASK_APP=app.py
 ENV FLASK_RUN_HOST=0.0.0.0
 ENV PATH="/app/tools:${PATH}"
 
+# ✅ Automatically download ProjectDiscovery tools (DNSx, HTTPx, Nuclei)
+RUN mkdir -p /app/tools
+RUN chmod +x /app/download_tools.sh && /app/download_tools.sh
+
 # Expose the port the app runs on
 EXPOSE 5000
 

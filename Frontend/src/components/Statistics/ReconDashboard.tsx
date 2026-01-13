@@ -113,6 +113,7 @@ const TableCell = ({ children, className = "" }: { children: ReactNode; classNam
 // Interfaces
 interface SubdomainData {
   subdomain?: string;
+  domain?: string; // Added for Knockpy support
   httpx_status_code?: number;
   httpx_tls_probe_status?: string;
   httpx_tls_issuer_cn?: string;
@@ -223,7 +224,17 @@ export default function ReconDashboard() {
       }
 
       const result = await response.json();
-      setData(Array.isArray(result) ? result : []);
+      
+      // Normalize data: ensure all items have a 'subdomain' field
+      // Knockpy uses 'domain' field, Subfinder uses 'subdomain'
+      const normalizedData = Array.isArray(result) 
+        ? result.map(item => ({
+            ...item,
+            subdomain: item.subdomain || item.domain || 'Unknown'
+          }))
+        : [];
+      
+      setData(normalizedData);
       setLastUpdate(new Date());
       setError(null);
     } catch (err) {
@@ -299,7 +310,7 @@ export default function ReconDashboard() {
   // Filter data
   const filteredData = data;
 
-  // Calculate statistics
+  // Calculate statistics - handle both subfinder and knockpy formats
   const stats = {
     totalSubdomains: data.length,
     activeSubdomains: data.filter(item => {
@@ -399,7 +410,7 @@ export default function ReconDashboard() {
     }
   });
 
-  // Certificate expiry warnings
+  // Certificate expiry warnings - handle both subdomain and domain fields
   const certificateWarnings = data
     .filter(item => {
       if (!item.httpx_tls_not_after) return false;
@@ -432,14 +443,14 @@ export default function ReconDashboard() {
 
   const exportData = (format: string) => {
     const dataToExport = filteredData.map(item => ({
-      subdomain: item.subdomain || '',
-      ip: item.dnsx_a ? (Array.isArray(item.dnsx_a) ? item.dnsx_a.join(', ') : item.dnsx_a) : '',
-      httpx_status: item.httpx_status_code || '',
-      httpx_title: item.httpx_title || '',
-      httpx_tech: item.httpx_tech ? item.httpx_tech.join(', ') : '',
-      webserver: item.httpx_webserver || '',
-      cert_expiry: item.httpx_tls_not_after || '',
-      cert_issuer: item.httpx_tls_issuer_cn || ''
+      subdomain: item.subdomain || 'Unknown',
+      ip: item.dnsx_a ? (Array.isArray(item.dnsx_a) ? item.dnsx_a.join(', ') : item.dnsx_a) : 'N/A',
+      httpx_status: item.httpx_status_code || 'N/A',
+      httpx_title: item.httpx_title || 'N/A',
+      httpx_tech: item.httpx_tech ? (Array.isArray(item.httpx_tech) ? item.httpx_tech.join(', ') : item.httpx_tech) : 'N/A',
+      webserver: item.httpx_webserver || 'N/A',
+      cert_expiry: item.httpx_tls_not_after || 'N/A',
+      cert_issuer: item.httpx_tls_issuer_cn || 'N/A'
     }));
 
     if (format === 'csv' && dataToExport.length > 0) {

@@ -185,9 +185,13 @@
 
 #     print("🏁 Scan & enrichment complete.")
 #     yield log("🏁 Scan & enrichment complete.", level="success")
-import ssl, socket, datetime, requests, json, subprocess, time
+import ssl, socket, datetime, requests, json, subprocess, time, os, uuid
 from knock import KNOCKPY
 from zapv2 import ZAPv2
+import pytz
+
+# IST timezone
+IST = pytz.timezone('Asia/Kolkata')
 
 def log(message, level="info"):
     return json.dumps({
@@ -196,6 +200,78 @@ def log(message, level="info"):
         "level": level,
         "timestamp": datetime.datetime.utcnow().isoformat()
     })
+
+def result(data):
+    return json.dumps({"type": "result", "data": data})
+
+def run_dnsx(subdomain):
+    """Run DNSx to get DNS records (A records, hosts, etc.)"""
+    try:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        tools_dir = os.path.normpath(os.path.join(base_dir, '..', 'tools'))
+        
+        is_windows = os.name == "nt"
+        dnsx = os.path.join(tools_dir, "dnsx.exe") if is_windows else os.path.join(tools_dir, "dnsx")
+        
+        if not os.path.exists(dnsx):
+            return {"error": "DNSx not found"}
+        
+        result = subprocess.run(
+            [dnsx, "-silent", "-json"],
+            input=subdomain,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            shell=False,
+            timeout=10
+        )
+        
+        if result.returncode == 0 and result.stdout.strip():
+            try:
+                return json.loads(result.stdout.strip())
+            except json.JSONDecodeError:
+                return {"error": "Invalid JSON from DNSx"}
+        else:
+            return {"error": "DNSx failed or no result"}
+    except subprocess.TimeoutExpired:
+        return {"error": "DNSx timeout"}
+    except Exception as e:
+        return {"error": str(e)}
+
+def run_httpx(subdomain):
+    """Run HTTPx to get HTTP status, headers, TLS info, technology, etc."""
+    try:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        tools_dir = os.path.normpath(os.path.join(base_dir, '..', 'tools'))
+        
+        is_windows = os.name == "nt"
+        httpx = os.path.join(tools_dir, "httpx.exe") if is_windows else os.path.join(tools_dir, "httpx")
+        
+        if not os.path.exists(httpx):
+            return {"error": "HTTPx not found"}
+        
+        result = subprocess.run(
+            [httpx, "-silent", "-json", "-tls-probe"],
+            input=subdomain.encode(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=False,
+            shell=False,
+            timeout=30
+        )
+        
+        if result.returncode == 0 and result.stdout.strip():
+            try:
+                decoded = result.stdout.decode(errors='ignore').strip()
+                return json.loads(decoded)
+            except json.JSONDecodeError:
+                return {"error": "Invalid JSON from HTTPx"}
+        else:
+            return {"error": "HTTPx failed or no result"}
+    except subprocess.TimeoutExpired:
+        return {"error": "HTTPx timeout"}
+    except Exception as e:
+        return {"error": str(e)}
 
 def run_whatweb_scan(domain):
     try:
@@ -348,131 +424,71 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
             message = f"[{idx+1}/{len(results)}] ▶️ Processing: {subdomain}"
             print(message)
             yield log(message, level="info")
+            
+            # ✅ 0. Ensure subdomain field exists for frontend compatibility
+            # Knockpy stores in "domain", Subfinder stores in "subdomain"
+            if not entry.get("subdomain"):
+                entry["subdomain"] = subdomain
 
-            # ✅ SSL Cert
-            try:
-                cert_data = get_full_certificate(subdomain)
-                if "error" in cert_data:
-                    warning = f"⚠️ SSL Fetch Failed: {cert_data['error']}"
-                    print(f"   {warning}")
-                    yield log(warning, level="warn")
-                else:
-                    cert_msg = f"🔐 SSL Cert: CN={cert_data.get('subject_common_name')}"
-                    print(f"   {cert_msg}")
-                    yield log(cert_msg, level="info")
-            except Exception as ssl_err:
-                cert_data = {"error": str(ssl_err)}
-                yield log(f"⚠️ SSL Error: {str(ssl_err)}", level="warn")
-
-            # ✅ MXToolbox
-            try:
-                mxtoolbox_data = get_mxtoolbox_data(subdomain, mxtoolbox_api_key)
-                if mxtoolbox_data.get("error"):
-                    warning = f"⚠️ MXToolbox Failed: {mxtoolbox_data.get('message')}"
-                    print(f"   {warning}")
-                    yield log(warning, level="warn")
-                else:
-                    success_msg = f"📡 MXToolbox Lookup Success"
-                    print(f"   {success_msg}")
-                    yield log(success_msg, level="info")
-            except Exception as mx_err:
-                mxtoolbox_data = {"error": str(mx_err)}
-                yield log(f"⚠️ MXToolbox Exception: {str(mx_err)}", level="warn")
-
-            # ✅ DNSDumpster
-            try:
-                dnsdumpster_data = get_dnsdumpster_data(subdomain, dnsdumpster_api_key)
-                if dnsdumpster_data.get("error"):
-                    warning = f"⚠️ DNSDumpster Failed: {dnsdumpster_data.get('message')}"
-                    print(f"   {warning}")
-                    yield log(warning, level="warn")
-                else:
-                    success_msg = f"🔎 DNSDumpster Lookup Success"
-                    print(f"   {success_msg}")
-                    yield log(success_msg, level="info")
-            except Exception as dns_err:
-                dnsdumpster_data = {"error": str(dns_err)}
-                yield log(f"⚠️ DNSDumpster Exception: {str(dns_err)}", level="warn")
-
-            # ✅ WhatWeb
-            try:
-                whatweb_data = run_whatweb_scan(subdomain)
-                if whatweb_data.get("error"):
-                    warning = f"⚠️ WhatWeb Failed: {whatweb_data['error']}"
-                    print(f"   {warning}")
-                    yield log(warning, level="warn")
-                else:
-                    success_msg = f"🕵️ WhatWeb Fingerprint Success"
-                    print(f"   {success_msg}")
-                    yield log(success_msg, level="info")
-            except Exception as web_err:
-                whatweb_data = {"error": str(web_err)}
-                yield log(f"⚠️ WhatWeb Exception: {str(web_err)}", level="warn")
-                warning = f"⚠️ WhatWeb Failed: {whatweb_data['error']}"
-                print(f"   {warning}")
-                yield log(warning, level="warn")
+            # ✅ 1. Run DNSx to get DNS records (A records, IPs, etc.)
+            dnsx_msg = f"🌐 Running DNSx for: {subdomain}"
+            print(f"   {dnsx_msg}")
+            yield log(dnsx_msg, level="info")
+            dnsx_data = run_dnsx(subdomain)
+            if "error" in dnsx_data:
+                warn_msg = f"⚠️ DNSx failed: {dnsx_data['error']}"
+                print(f"   {warn_msg}")
+                yield log(warn_msg, level="warn")
+                dnsx_data = {}
             else:
-                success_msg = f"🕵️ WhatWeb Fingerprint Success"
+                success_msg = f"✅ DNSx retrieved A records for: {subdomain}"
                 print(f"   {success_msg}")
                 yield log(success_msg, level="info")
+            
+            # Add dnsx fields with httpx_ prefix to match subfinder format
+            for k, v in dnsx_data.items():
+                entry[f"dnsx_{k}"] = v
 
-            # ✅ ZAP Scan
-            zap_alerts = []
-            if zap:
-                try:
-                    print(f"   🕷️ Starting ZAP Spider for: {subdomain}")
-                    yield log(f"Starting ZAP Spider for {subdomain}", level="info")
-                    zap.spider.set_option_max_children(1)
-                    zap.spider.set_option_max_depth(1)
-                    spider_id = zap.spider.scan(f"http://{subdomain}")
-                    time.sleep(1)
-                    while int(zap.spider.status(spider_id)) < 100:
-                        status = zap.spider.status(spider_id)
-                        print(f"   🕷️ Spider progress: {status}%")
-                        time.sleep(1)
-                    print(f"   ✅ Spider done for: {subdomain}")
-                    yield log(f"Spider complete for {subdomain}", level="info")
-
-                    print(f"   ⚡ Starting ZAP Active Scan for: {subdomain}")
-                    yield log(f"Starting ZAP Active Scan for {subdomain}", level="info")
-                    zap.ascan.set_option_thread_per_host(20)
-                    zap.ascan.disable_all_scanners()
-                    zap.ascan.enable_scanners("40012,40018")  # XSS & SQLi
-                    ascan_id = zap.ascan.scan(f"http://{subdomain}")
-                    time.sleep(2)
-                    while int(zap.ascan.status(ascan_id)) < 100:
-                        status = zap.ascan.status(ascan_id)
-                        print(f"   ⚡ Active Scan progress: {status}%")
-                        time.sleep(2)
-                    print(f"   ✅ Active Scan done for: {subdomain}")
-                    yield log(f"Active Scan complete for {subdomain}", level="info")
-
-                    zap_alerts = zap.core.alerts(baseurl=f"http://{subdomain}")
-                    zap_msg = f"🛡️ ZAP found {len(zap_alerts)} alerts for: {subdomain}"
-                    print(f"   {zap_msg}")
-                    yield log(zap_msg, level="success")
-
-                except Exception as zap_scan_err:
-                    import traceback
-                    zap_err_msg = f"❌ ZAP scan error for {subdomain}: {str(zap_scan_err)}"
-                    print(f"   {zap_err_msg}")
-                    print(f"   Traceback: {traceback.format_exc()}")
-                    yield log(zap_err_msg, level="error")
+            # ✅ 2. Run HTTPx to get HTTP status, TLS info, technology detection
+            httpx_msg = f"🕸️ Running HTTPx for: {subdomain}"
+            print(f"   {httpx_msg}")
+            yield log(httpx_msg, level="info")
+            httpx_data = run_httpx(subdomain)
+            if "error" in httpx_data:
+                warn_msg = f"⚠️ HTTPx failed: {httpx_data['error']}"
+                print(f"   {warn_msg}")
+                yield log(warn_msg, level="warn")
             else:
-                warn_nozap = "⚠️ ZAP not connected; skipping ZAP scan."
-                print(f"   {warn_nozap}")
-                yield log(warn_nozap, level="warn")
+                success_msg = f"✅ HTTPx retrieved status, TLS, and tech for: {subdomain}"
+                print(f"   {success_msg}")
+                yield log(success_msg, level="info")
+                
+                # Map HTTPx fields to standardized format (matching subfinder output)
+                for k, v in httpx_data.items():
+                    if k == "tls" and isinstance(v, dict):
+                        # Flatten TLS fields
+                        for subk, subv in v.items():
+                            entry[f"httpx_tls_{subk}"] = subv
+                    elif k != "tls":
+                        entry[f"httpx_{k}"] = v
 
-            # ✅ Add everything to entry
+            # ✅ 3. SSL Certificate details (backup if HTTPx didn't get them)
+            if "httpx_tls_issuer_cn" not in entry:
+                try:
+                    cert_data = get_full_certificate(subdomain)
+                    if "error" not in cert_data:
+                        entry["cert_details"] = cert_data
+                        cert_msg = f"🔐 SSL Cert: CN={cert_data.get('subject_common_name')}"
+                        print(f"   {cert_msg}")
+                        yield log(cert_msg, level="info")
+                except Exception as ssl_err:
+                    yield log(f"⚠️ SSL Error: {str(ssl_err)}", level="warn")
+
+            # ✅ 4. Add scan metadata
             entry["scan_id"] = scan_id
-            entry["cert_details"] = cert_data
-            entry["mxtoolbox"] = mxtoolbox_data
-            entry["dnsdumpster"] = dnsdumpster_data
-            entry["whatweb"] = whatweb_data
-            entry["zap_alerts"] = zap_alerts
-            entry["scanned_at"] = datetime.datetime.utcnow().isoformat()
-
-            # ✅ Store in MongoDB
+            entry["scanned_at"] = datetime.datetime.now(IST).isoformat()
+            
+            # Store in MongoDB
             try:
                 res = collection.update_one({"domain": subdomain}, {"$set": entry}, upsert=True)
                 if res.acknowledged:
@@ -486,7 +502,7 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
             except Exception as db_err:
                 yield log(f"❌ MongoDB error: {str(db_err)}", level="error")
 
-            # ✅ Yield the complete entry as JSON
+            # ✅ Yield the complete enriched entry as JSON
             try:
                 yield json.dumps(entry)
             except Exception as json_err:

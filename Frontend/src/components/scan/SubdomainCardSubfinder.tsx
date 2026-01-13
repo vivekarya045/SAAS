@@ -65,7 +65,6 @@ export function SubdomainCardSubfinder({ subdomain, onSelect }: SubdomainCardPro
         className={`card shadow-sm bg-black/50 hover:bg-black/60 whitespace-normal overflow-hidden backdrop-blur-sm ${getBorderColorClass()}`}
         onClick={() => {
           setShowDetails(true);
-          onClose();
         }}
       >
         <div className="p-6 space-y-6">

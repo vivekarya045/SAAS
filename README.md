@@ -175,6 +175,68 @@ The platform features:
 
 ---
 
+## 🔧 Configuration Modules **NEW ✨**
+
+The application now includes centralized configuration modules for better maintainability and security.
+
+### Frontend Configuration Structure
+
+```
+Frontend/
+├── .env.example          # Environment variable template
+├── .env                  # Your local config (not in git)
+├── src/
+│   ├── config/
+│   │   ├── api.ts        # API endpoint configuration
+│   │   └── mapbox.ts     # Mapbox token configuration
+│   ├── components/
+│   └── ...
+```
+
+### API Configuration (`Frontend/src/config/api.ts`)
+
+Centralizes all API endpoints and provides helper functions:
+
+```typescript
+import { getApiUrl, API_CONFIG } from '@/config/api';
+
+// Use centralized configuration
+const response = await fetch(
+  getApiUrl(API_CONFIG.endpoints.scanSubdomain),
+  { method: 'POST', body: JSON.stringify(data) }
+);
+```
+
+**Benefits:**
+- ✅ Single source of truth for API URLs
+- ✅ Environment-based configuration (dev/staging/prod)
+- ✅ Easy to update all endpoints at once
+- ✅ Type-safe endpoint references
+
+### Mapbox Configuration (`Frontend/src/config/mapbox.ts`)
+
+Manages Mapbox token and map settings:
+
+```typescript
+import { MAPBOX_CONFIG } from '@/config/mapbox';
+import mapboxgl from 'mapbox-gl';
+
+// Use configured token
+mapboxgl.accessToken = MAPBOX_CONFIG.accessToken;
+```
+
+**Benefits:**
+- ✅ Secure token management via environment variables
+- ✅ Centralized map configuration (style, zoom, defaults)
+- ✅ Token validation helpers
+- ✅ Easy to switch between development/production tokens
+
+### Migration from Hardcoded Values
+
+For developers updating existing code, see `Frontend/MIGRATION_EXAMPLE.ts` for conversion examples from hardcoded URLs to the new configuration system.
+
+---
+
 ---
 
 ## 🤖 AI-Powered Recursive Recon & Investigation
@@ -633,6 +695,48 @@ ZAP_PORT=8080
 ZAP_API_KEY=your_zap_api_key
 ```
 
+#### 3. Frontend `.env` (for frontend configuration) **NEW ✨**
+
+Location: `Frontend/.env`
+
+The frontend now supports environment-based configuration for better security and flexibility.
+
+```bash
+# ==========================================
+# FRONTEND ENVIRONMENT CONFIGURATION
+# ==========================================
+
+# Backend API URL
+# For development: http://localhost:5000
+# For production: https://your-production-api.com
+VITE_API_URL=http://localhost:5000
+
+# Mapbox Access Token (for IP geolocation maps)
+# Get your token from: https://account.mapbox.com/access-tokens/
+VITE_MAPBOX_TOKEN=your_mapbox_public_token_here
+```
+
+**Setup Instructions:**
+
+1. **Copy the example file:**
+   ```bash
+   cd Frontend
+   cp .env.example .env
+   ```
+
+2. **Get Mapbox Token (Required for map features):**
+   - Visit https://account.mapbox.com/
+   - Sign up or log in (free tier available)
+   - Navigate to "Access Tokens"
+   - Create a new public token or use default
+   - Copy token to `VITE_MAPBOX_TOKEN` in `.env`
+   
+3. **Configure API URL:**
+   - For local development: Keep `http://localhost:5000`
+   - For production: Update to your deployed backend URL
+
+**Note:** After changing `.env`, restart the Vite dev server (`npm run dev`) for changes to take effect.
+
 ### Configuration Variables Explained
 
 | Variable | Description | Example | Required |
@@ -652,6 +756,9 @@ ZAP_API_KEY=your_zap_api_key
 | `ZAP_ADDRESS` | ZAP proxy address | `localhost` or `zap` | If ZAP enabled |
 | `ZAP_PORT` | ZAP proxy port | `8080` | If ZAP enabled |
 | `ZAP_API_KEY` | ZAP API authentication key | `random-string` | If ZAP enabled |
+| **Frontend Variables** | | | **NEW ✨** |
+| `VITE_API_URL` | Backend API endpoint URL | `http://localhost:5000` | Yes |
+| `VITE_MAPBOX_TOKEN` | Mapbox public access token | `pk.eyJ1Ijo...` | Yes (for maps) |
 
 ### Generating Secure JWT Secret Key
 

@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { Download, FileText, Shield, Clock } from 'lucide-react';
 import jsPDF from 'jspdf';
-import type { Subdomain } from '../types/subdomain';
+import type { Subdomain } from '../../types/subdomain';
 
 interface PDFDownloadButtonProps {
   subdomain: Subdomain;

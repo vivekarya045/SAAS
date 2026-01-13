@@ -36,16 +36,10 @@ interface SubdomainDetailsSubfinderProps {
 export default function SubdomainDetails({ subdomain, onClose }: SubdomainDetailsSubfinderProps) {
   // ✅ Put your own Mapbox Access Token here
    const [isOpen, setIsOpen] = useState(false);
-  const mapContainer = useRef(null);
-  const mapInstance = useRef(null);
+  const mapContainer = useRef<HTMLDivElement | null>(null);
+  const mapInstance = useRef<mapboxgl.Map | null>(null);
 
   mapboxgl.accessToken = 'pk.eyJ1IjoicmFodWwxMjM0amkiLCJhIjoiY20xdXFyOWloMDNxbTJqczdwMGYxbDRqeiJ9.vyf3dcUVhcM8a5R_K5VC-A';
-  
-  // Dynamic border color based on risk:
-  const borderColor =
-    alert.risk === "Low" ? "border-green-500" :
-    alert.risk === "Medium" ? "border-yellow-500" :
-    alert.risk === "High" ? "border-red-500" : "border-gray-500";
   
   useEffect(() => {
     document.body.classList.add('modal-open');
@@ -116,8 +110,12 @@ const handleDirBruteClick = async () => {
       });
 
       const data = await response.json();
-      setPorts(data.nmap.open_ports)
       console.log("Scan response:", data);
+      
+      // Update ports after scan completes
+      if (data.nmap?.open_ports) {
+        setPorts(data.nmap.open_ports);
+      }
     } catch (error) {
       console.error("Error:", error);
     } finally {
@@ -217,8 +215,8 @@ const refreshPorts = async () => {
 
 
 
-const [location, setLocation] = useState(null);
-const [expandedAlerts, setExpandedAlerts] = useState({});
+const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
+const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({});
   // ✅ Fetch Lat/Lng from first IP
   useEffect(() => {
     const firstIP = subdomain.dnsx_a?.[0];

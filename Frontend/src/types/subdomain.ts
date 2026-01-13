@@ -122,9 +122,136 @@ export interface Subdomain {
   firstSeen: string;
   technologies: string[];
   vulnerabilities: Vulnerability[];
-  http: [number, string, null];
-  https: [number, string, null];
-  cert: [boolean];
+  http: [number, string, null | string];
+  https: [number, null | string, string];
+  cert: [boolean, string?, string?];
+  
+  // Certificate details
+  cert_details?: {
+    subject_common_name?: string;
+    issuer_common_name?: string;
+    valid_from?: string;
+    valid_to?: string;
+    serial_number?: string;
+    full_raw?: any;
+  };
+  
+  // HTTPx fields (flat or nested)
+  httpx_title?: string;
+  httpx_webserver?: string;
+  httpx_tech?: string[];
+  httpx_tls_host?: string;
+  httpx_tls_port?: number;
+  httpx_tls_subject_cn?: string;
+  httpx_tls_subject_an?: string[];
+  httpx_tls_issuer_cn?: string;
+  httpx_tls_issuer_org?: string[];
+  httpx_tls_not_before?: string;
+  httpx_tls_not_after?: string;
+  httpx_tls_tls_version?: string;
+  httpx_tls_cipher?: string;
+  httpx_tls_wildcard_certificate?: boolean;
+  httpx_tls_fingerprint_hash?: {
+    md5?: string;
+    sha1?: string;
+    sha256?: string;
+  };
+  
+  // Nested httpx object (Subfinder format)
+  httpx?: {
+    httpx_title?: string;
+    httpx_webserver?: string;
+    httpx_tech?: string[];
+    httpx_tls_host?: string;
+    httpx_tls_port?: number;
+    httpx_tls_subject_cn?: string;
+    httpx_tls_subject_an?: string[];
+    httpx_tls_issuer_cn?: string;
+    httpx_tls_issuer_org?: string[];
+    httpx_tls_not_before?: string;
+    httpx_tls_not_after?: string;
+    httpx_tls_tls_version?: string;
+    httpx_tls_cipher?: string;
+    httpx_tls_wildcard_certificate?: boolean;
+    httpx_tls_fingerprint_hash?: {
+      md5?: string;
+      sha1?: string;
+      sha256?: string;
+    };
+  };
+  
+  // Nmap results
+  nmap?: {
+    target: string;
+    open_ports: number[];
+  };
+  
+  // WhatWeb technology detection
+  whatweb?: {
+    plugins?: Record<string, any>;
+  };
+  
+  // DNSDumpster results
+  dnsdumpster?: {
+    a_records?: string[];
+    mx_records?: string[];
+    txt_records?: string[];
+    cname_records?: string[];
+    ns_records?: string[];
+  };
+  
+  // MXToolbox results
+  mxtoolbox?: {
+    commandArgument?: string;
+    TimeRecorded?: string;
+    TimeToComplete?: number;
+    ReportingNameServer?: string;
+    isEndpoint?: boolean;
+    isEmptySubDomain?: boolean;
+    Timeouts?: Array<{
+      ID: number;
+      Name: string;
+      Info: string;
+      Url: string | null;
+      PublicDescription: string | null;
+      IsExcludedByUser: boolean;
+    }>;
+    Warnings?: Array<{
+      Name: string;
+      Info: string;
+      AdditionalInfo?: any[];
+    }>;
+    Information?: Array<{
+      Type: string;
+      "Domain Name": string;
+      "IP Address": string;
+      TTL: string;
+      Status: string;
+      Time: string;
+      "Time (ms)"?: string;
+      Auth: string;
+      Parent: string;
+      Local: string;
+      Asn: string;
+      IsIPv6: string;
+    }>;
+    RelatedLookups?: Array<{
+      Name: string;
+      Url: string;
+      Command: string;
+      CommandArgument: string;
+    }>;
+  };
+  
+  // ZAP security alerts
+  zap_alerts?: Array<{
+    alert: string;
+    risk: string;
+    url: string;
+    description: string;
+    solution: string;
+    reference?: string;
+  }>;
 }
 export interface SubdomainKnockpy {
   name: string;
@@ -142,10 +269,83 @@ export interface SubdomainKnockpy {
 
 export interface SubdomainSubfinder {
   subdomain: string;
-  httpx_status_code: number;
-  httpx_a: string[];
-  httpx_tls_probe_status: boolean;
   
+  // HTTPx fields
+  httpx_status_code?: number;
+  httpx_a?: string[];
+  httpx_tls_probe_status?: boolean;
+  httpx_title?: string;
+  httpx_webserver?: string;
+  httpx_tech?: string[];
+  httpx_tls_host?: string;
+  httpx_tls_port?: number;
+  httpx_tls_subject_cn?: string;
+  httpx_tls_subject_an?: string[];
+  httpx_tls_issuer_cn?: string;
+  httpx_tls_issuer_org?: string[];
+  httpx_tls_not_before?: string;
+  httpx_tls_not_after?: string;
+  httpx_tls_tls_version?: string;
+  httpx_tls_cipher?: string;
+  httpx_tls_wildcard_certificate?: boolean;
+  httpx_tls_fingerprint_hash?: {
+    md5?: string;
+    sha1?: string;
+    sha256?: string;
+  };
+  
+  // DNSx fields
+  dnsx_host?: string;
+  dnsx_status_code?: number;
+  dnsx_ttl?: number;
+  dnsx_resolver?: string[];
+  dnsx_a?: string[];
+  dnsx_all?: string[];
+  dnsx_timestamp?: string;
+  dnsx_raw_resp?: string;
+  
+  // Nmap results
+  nmap?: {
+    target: string;
+    open_ports: number[];
+  };
+  
+  // FFUF directory bruteforce
+  ffuf?: {
+    results: string[];
+  };
+  
+  // Certificate info (legacy format)
+  cert?: [boolean, string?, string?];
+  
+  // ZAP security alerts
+  zap_alerts?: Array<{
+    alert: string;
+    risk: string;
+    url: string;
+    description: string;
+    solution: string;
+    reference?: string;
+  }>;
+  
+  // CVE information from Cohere
+  cohere_cves?: Array<{
+    cve: string;
+    severity: string;
+    desc: string;
+  }>;
+  
+  // Risk scoring
+  risk_score?: number;
+  risk_reason?: string;
+  risk_suggestions?: string[];
+  
+  // Command suggestions
+  level_1_commands?: string[];
+  explanation?: string;
+  
+  // Executed commands tree
+  executed_commands?: any;
 }
 
 export interface Vulnerability {
@@ -161,36 +361,5 @@ export interface TrendData {
   vulnerabilities: number;
 }
 
-export const mockSubdomains: Subdomain[] = [
-  {
-    name: 'example.com',
-    domain: 'example.com',
-    ip: ['93.184.216.34'],
-    status: 'active',
-    lastSeen: '2024-03-20',
-    firstSeen: '2024-01-01',
-    technologies: ['Nginx', 'PHP'],
-    vulnerabilities: [],
-    http: [200, 'OK', null],
-    https: [200, 'OK', null],
-    cert: [true]
-  }
-];
-
-export const mockTrendData: TrendData[] = [
-  {
-    date: '2024-01',
-    subdomains: 10,
-    vulnerabilities: 2
-  },
-  {
-    date: '2024-02',
-    subdomains: 15,
-    vulnerabilities: 3
-  },
-  {
-    date: '2024-03',
-    subdomains: 20,
-    vulnerabilities: 4
-  }
-];
+// Note: Mock data removed - use real API data instead
+// For testing, create test data in your test files, not in type definitions

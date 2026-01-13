@@ -32,16 +32,10 @@ interface SubdomainDetailsProps {
 export default function SubdomainDetails({ subdomain, onClose }: SubdomainDetailsProps) {
   // ✅ Put your own Mapbox Access Token here
    const [isOpen, setIsOpen] = useState(false);
-  const mapContainer = useRef(null);
-  const mapInstance = useRef(null);
+  const mapContainer = useRef<HTMLDivElement | null>(null);
+  const mapInstance = useRef<mapboxgl.Map | null>(null);
 
   mapboxgl.accessToken = 'pk.eyJ1IjoicmFodWwxMjM0amkiLCJhIjoiY20xdXFyOWloMDNxbTJqczdwMGYxbDRqeiJ9.vyf3dcUVhcM8a5R_K5VC-A';
-  
-  // Dynamic border color based on risk:
-  const borderColor =
-    alert.risk === "Low" ? "border-green-500" :
-    alert.risk === "Medium" ? "border-yellow-500" :
-    alert.risk === "High" ? "border-red-500" : "border-gray-500";
   
   useEffect(() => {
     document.body.classList.add('modal-open');
@@ -86,6 +80,11 @@ export default function SubdomainDetails({ subdomain, onClose }: SubdomainDetail
 
       const data = await response.json();
       console.log("Scan response:", data);
+      
+      // Update ports after scan completes
+      if (data.nmap?.open_ports) {
+        setPorts(data.nmap.open_ports);
+      }
     } catch (error) {
       console.error("Error:", error);
     } finally {
@@ -165,8 +164,8 @@ const refreshPorts = async () => {
 
 
 
-const [location, setLocation] = useState(null);
-const [expandedAlerts, setExpandedAlerts] = useState({});
+const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
+const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({});
   // ✅ Fetch Lat/Lng from first IP
   useEffect(() => {
     const firstIP = subdomain.ip?.[0];
@@ -311,14 +310,18 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">IP Address</div>
 
                   <div className="modal-grid-value text-primary flex flex-wrap gap-2">
-                    {subdomain.ip.map((ip, index) => (
-                      <span
-                        key={index}
-                        className="px-2 py-1 text-xs rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30"
-                      >
-                        {ip}
-                      </span>
-                    ))}
+                    {subdomain.ip && subdomain.ip.length > 0 ? (
+                      subdomain.ip.map((ip, index) => (
+                        <span
+                          key={index}
+                          className="px-2 py-1 text-xs rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30"
+                        >
+                          {ip}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-primary-50">No IP addresses found</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -345,9 +348,9 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">HTTP Status</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
-                    {getStatusIcon(subdomain.http[0])}
-                    {getStatusBadge(subdomain.http[0])}
-                    <span className="text-primary-50">{subdomain.http?.[1]}</span>
+                    {subdomain.http?.[0] && getStatusIcon(subdomain.http[0])}
+                    {getStatusBadge(subdomain.http?.[0])}
+                    <span className="text-primary-50">{subdomain.http?.[1] || ''}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
@@ -358,9 +361,9 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
 </div>
 
                   <div className="modal-grid-value text-primary flex items-center gap-2">
-                    {getStatusIcon(subdomain.https[0])}
-                    {getStatusBadge(subdomain.https[0])}
-                    <span className="text-primary-50">{subdomain.https?.[2]}</span>
+                    {subdomain.https?.[0] && getStatusIcon(subdomain.https[0])}
+                    {getStatusBadge(subdomain.https?.[0])}
+                    <span className="text-primary-50">{subdomain.https?.[2] || ''}</span>
                   </div>
                 </div>
               </div>
@@ -419,21 +422,21 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Expiry Date</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Clock className="text-primary-50" size={16} />
-                    <span>{subdomain.cert?.[1]||subdomain.cert_details.valid_to}</span>
+                    <span>{subdomain.cert?.[1] || subdomain.cert_details?.valid_to || subdomain.httpx?.httpx_tls_not_after || 'N/A'}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Subject</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Globe className="text-primary-50" size={16} />
-                    <span>{subdomain.cert_details.subject_common_name}</span>
+                    <span>{subdomain.cert_details?.subject_common_name || subdomain.httpx?.httpx_tls_subject_cn || 'N/A'}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Issuer</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Shield className="text-primary-50" size={16} />
-                    <span>{subdomain.cert_details.issuer_common_name}</span>
+                    <span>{subdomain.cert_details?.issuer_common_name || subdomain.httpx?.httpx_tls_issuer_cn || 'N/A'}</span>
                   </div>
                 </div>
               </div>
@@ -448,21 +451,21 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Serial Number</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Circle className="text-primary-50" size={16} />
-                    <span className="font-mono">{subdomain.cert_details.serial_number}</span>
+                    <span className="font-mono">{subdomain.cert_details?.serial_number || 'N/A'}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Valid From</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Clock className="text-primary-50" size={16} />
-                    <span>{subdomain.cert_details.valid_from}</span>
+                    <span>{subdomain.cert_details?.valid_from || subdomain.httpx?.httpx_tls_not_before || 'N/A'}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono" >Valid To</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Clock className="text-primary-50" size={16} />
-                    <span>{subdomain.cert_details.valid_to}</span>
+                    <span>{subdomain.cert_details?.valid_to || subdomain.httpx?.httpx_tls_not_after || 'N/A'}</span>
                   </div>
                 </div>
               </div>
@@ -527,43 +530,46 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
     {/* Host */}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Host</div>
-      <div className="modal-grid-value text-primary">{subdomain.httpx?.httpx_tls_host || 'N/A'}</div>
+      <div className="modal-grid-value text-primary">{subdomain.httpx_tls_host || subdomain.httpx?.httpx_tls_host || 'N/A'}</div>
     </div>
 
     {/* Page Title */}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Page Title</div>
-      <div className="modal-grid-value text-primary">{subdomain.httpx?.httpx_title || 'N/A'}</div>
+      <div className="modal-grid-value text-primary">{subdomain.httpx_title || subdomain.httpx?.httpx_title || 'N/A'}</div>
     </div>
 
     {/* Port */}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Port</div>
-      <div className="modal-grid-value text-primary">{subdomain.httpx?.httpx_tls_port || 'N/A'}</div>
+      <div className="modal-grid-value text-primary">{subdomain.httpx_tls_port || subdomain.httpx?.httpx_tls_port || 'N/A'}</div>
     </div>
 
     {/* Web Server */}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Web Server</div>
-      <div className="modal-grid-value text-primary">{subdomain.httpx?.httpx_webserver || 'N/A'}</div>
+      <div className="modal-grid-value text-primary">{subdomain.httpx_webserver || subdomain.httpx?.httpx_webserver || subdomain.https?.[2] || 'N/A'}</div>
     </div>
 
     {/* Technologies */}
     <div className="modal-grid-item md:col-span-2">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Technologies</div>
       <div className="modal-grid-value text-primary flex flex-wrap gap-2">
-        {Array.isArray(subdomain.httpx?.httpx_tech) && subdomain.httpx?.httpx_tech.length > 0 ? (
-          subdomain.httpx?.httpx_tech.map((tech, idx) => (
-            <span
-              key={idx}
-              className="px-3 py-1 bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 rounded-full text-xs"
-            >
-              {tech}
-            </span>
-          ))
-        ) : (
-          <span className="text-gray-400 text-sm">N/A</span>
-        )}
+        {(() => {
+          const techs = subdomain.httpx_tech || subdomain.httpx?.httpx_tech;
+          return Array.isArray(techs) && techs.length > 0 ? (
+            techs.map((tech, idx) => (
+              <span
+                key={idx}
+                className="px-3 py-1 bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 rounded-full text-xs"
+              >
+                {tech}
+              </span>
+            ))
+          ) : (
+            <span className="text-gray-400 text-sm">N/A</span>
+          );
+        })()}
       </div>
     </div>
 
@@ -571,57 +577,63 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Wildcard Certificate</div>
       <div className="modal-grid-value text-primary">
-        {String(subdomain.httpx?.httpx_tls_wildcard_certificate) === 'true' ? 'Yes' : 'No'}
+        {String(subdomain.httpx_tls_wildcard_certificate || subdomain.httpx?.httpx_tls_wildcard_certificate) === 'true' ? 'Yes' : 'No'}
       </div>
     </div>
 
     {/* Subject CN */}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Subject CN</div>
-      <div className="modal-grid-value text-primary">{subdomain.httpx?.httpx_tls_subject_cn || 'N/A'}</div>
+      <div className="modal-grid-value text-primary">{subdomain.httpx_tls_subject_cn || subdomain.httpx?.httpx_tls_subject_cn || subdomain.cert_details?.subject_common_name || subdomain.cert?.[2] || 'N/A'}</div>
     </div>
 
     {/* Subject Alt Names */}
     <div className="modal-grid-item md:col-span-2">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Subject Alt Names</div>
       <div className="modal-grid-value text-primary flex flex-wrap gap-2">
-        {Array.isArray(subdomain.httpx?.httpx_tls_subject_an) && subdomain.httpx?.httpx_tls_subject_an.length > 0 ? (
-          subdomain.httpx?.httpx_tls_subject_an.map((an, idx) => (
-            <span
-              key={idx}
-              className="px-3 py-1 bg-blue-500/20 text-blue-200 border border-blue-500/30 rounded-full text-xs"
-            >
-              {an}
-            </span>
-          ))
-        ) : (
-          <span className="text-gray-400 text-sm">N/A</span>
-        )}
+        {(() => {
+          const altNames = subdomain.httpx_tls_subject_an || subdomain.httpx?.httpx_tls_subject_an;
+          return Array.isArray(altNames) && altNames.length > 0 ? (
+            altNames.map((an, idx) => (
+              <span
+                key={idx}
+                className="px-3 py-1 bg-blue-500/20 text-blue-200 border border-blue-500/30 rounded-full text-xs"
+              >
+                {an}
+              </span>
+            ))
+          ) : (
+            <span className="text-gray-400 text-sm">N/A</span>
+          );
+        })()}
       </div>
     </div>
 
     {/* Issuer CN */}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Issuer CN</div>
-      <div className="modal-grid-value text-primary">{subdomain.httpx?.httpx_tls_issuer_cn || 'N/A'}</div>
+      <div className="modal-grid-value text-primary">{subdomain.httpx_tls_issuer_cn || subdomain.httpx?.httpx_tls_issuer_cn || subdomain.cert_details?.issuer_common_name || 'N/A'}</div>
     </div>
 
     {/* Issuer Org */}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Issuer Org</div>
       <div className="modal-grid-value text-primary flex flex-wrap gap-2">
-        {Array.isArray(subdomain.httpx?.httpx_tls_issuer_org) && subdomain.httpx?.httpx_tls_issuer_org.length > 0 ? (
-          subdomain.httpx?.httpx_tls_issuer_org.map((org, idx) => (
-            <span
-              key={idx}
-              className="px-3 py-1 bg-blue-500/20 text-blue-200 border border-blue-500/30 rounded-full text-xs"
-            >
-              {org}
-            </span>
-          ))
-        ) : (
-          <span className="text-gray-400 text-sm">N/A</span>
-        )}
+        {(() => {
+          const issuerOrg = subdomain.httpx_tls_issuer_org || subdomain.httpx?.httpx_tls_issuer_org;
+          return Array.isArray(issuerOrg) && issuerOrg.length > 0 ? (
+            issuerOrg.map((org, idx) => (
+              <span
+                key={idx}
+                className="px-3 py-1 bg-blue-500/20 text-blue-200 border border-blue-500/30 rounded-full text-xs"
+              >
+                {org}
+              </span>
+            ))
+          ) : (
+            <span className="text-gray-400 text-sm">N/A</span>
+          );
+        })()}
       </div>
     </div>
 
@@ -629,14 +641,14 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Valid From</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.httpx?.httpx_tls_not_before || 'N/A'}
+        {subdomain.httpx_tls_not_before || subdomain.httpx?.httpx_tls_not_before || subdomain.cert_details?.valid_from || 'N/A'}
       </div>
     </div>
 
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Valid To</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.httpx?.httpx_tls_not_after || 'N/A'}
+        {subdomain.httpx_tls_not_after || subdomain.httpx?.httpx_tls_not_after || subdomain.cert_details?.valid_to || subdomain.cert?.[1] || 'N/A'}
       </div>
     </div>
 
@@ -644,7 +656,7 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">TLS Version</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.httpx?.httpx_tls_tls_version || 'N/A'}
+        {subdomain.httpx_tls_tls_version || subdomain.httpx?.httpx_tls_tls_version || 'N/A'}
       </div>
     </div>
 
@@ -652,7 +664,7 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Cipher</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.httpx?.httpx_tls_cipher || 'N/A'}
+        {subdomain.httpx_tls_cipher || subdomain.httpx?.httpx_tls_cipher || 'N/A'}
       </div>
     </div>
 
@@ -660,15 +672,18 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
     <div className="modal-grid-item md:col-span-2">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Fingerprint Hashes</div>
       <div className="modal-grid-value text-primary flex flex-col gap-1">
-        {subdomain.httpx?.httpx_tls_fingerprint_hash ? (
-          <>
-            <div><span className="font-bold">MD5:</span> {subdomain.httpx?.httpx_tls_fingerprint_hash.md5 || 'N/A'}</div>
-            <div><span className="font-bold">SHA1:</span> {subdomain.httpx?.httpx_tls_fingerprint_hash.sha1 || 'N/A'}</div>
-            <div><span className="font-bold">SHA256:</span> {subdomain.httpx?.httpx_tls_fingerprint_hash.sha256 || 'N/A'}</div>
-          </>
-        ) : (
-          <span className="text-gray-400 text-sm">N/A</span>
-        )}
+        {(() => {
+          const fingerprint = subdomain.httpx_tls_fingerprint_hash || subdomain.httpx?.httpx_tls_fingerprint_hash;
+          return fingerprint ? (
+            <>
+              <div><span className="font-bold">MD5:</span> {fingerprint.md5 || 'N/A'}</div>
+              <div><span className="font-bold">SHA1:</span> {fingerprint.sha1 || 'N/A'}</div>
+              <div><span className="font-bold">SHA256:</span> {fingerprint.sha256 || 'N/A'}</div>
+            </>
+          ) : (
+            <span className="text-gray-400 text-sm">N/A</span>
+          );
+        })()}
       </div>
     </div>
 
@@ -825,7 +840,7 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
       {/* Time To Complete */}
       <div className="modal-grid-item">
         <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Scan Duration (ms)</div>
-        <div className="modal-grid-value text-primary">{subdomain.mxtoolbox?.TimeToComplete+ "s" || '—'}</div>
+        <div className="modal-grid-value text-primary">{subdomain.mxtoolbox?.TimeToComplete ? subdomain.mxtoolbox.TimeToComplete + "s" : '—'}</div>
       </div>
 
       {/* Reporting Name Server */}
@@ -907,13 +922,13 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
       <div className="modal-grid-item col-span-2">
         <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Timeouts</div>
         <div className="modal-grid-value text-primary flex flex-wrap gap-2 min-h-[1.5rem]">
-          {subdomain.mxtoolbox?.timeouts?.length ? (
-            subdomain.mxtoolbox.timeouts.map((msg, i) => (
+          {subdomain.mxtoolbox?.Timeouts?.length ? (
+            subdomain.mxtoolbox.Timeouts.map((msg, i) => (
               <span
                 key={i}
                 className="px-2 py-1 text-xs rounded-full bg-yellow-500/20 text-yellow-300 border border-yellow-500/30"
               >
-                {msg}
+                {msg.Name}
               </span>
             ))
           ) : (
@@ -930,7 +945,7 @@ const [expandedAlerts, setExpandedAlerts] = useState({});
             subdomain.mxtoolbox.RelatedLookups.map((lookup, i) => (
               <a
                 key={i}
-                href={lookup.url}
+                href={lookup.Url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-sm text-cyan-400 underline hover:text-cyan-300"

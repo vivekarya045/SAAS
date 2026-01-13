@@ -27,3 +27,10 @@ ZAP_ENABLED=true
 ZAP_ADDRESS=localhost
 ZAP_PORT=8080
 ZAP_API_KEY=your_zap_api_key
+
+# ==========================================
+# NOTE: Frontend configuration moved to Frontend/.env
+# See Frontend/.env.example for:
+# - VITE_API_URL (Backend API URL)
+# - VITE_MAPBOX_TOKEN (Mapbox access token)
+# ==========================================

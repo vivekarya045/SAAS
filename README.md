@@ -1937,13 +1937,49 @@ zap.sh -daemon -host localhost -port 8080 -config api.key=your_api_key
 
 ### 1. User Authentication & Registration
 
+#### 📝 Registration Requirements
+
+To successfully register on the platform, you need to provide:
+
+**Mandatory Fields:**
+- ✅ **Email** - Valid email address (used for login and OTP verification)
+- ✅ **Password** - Secure password (minimum 8 characters recommended)
+- ✅ **Confirm Password** - Must match the password field
+
+**Optional Fields (for advanced features - currently commented out in code):**
+- 🔑 **Shodan API Key** - For enhanced network scanning capabilities
+- 🔑 **FOFA API Key** - For additional reconnaissance data
+- 📁 **Subdomains File** - Custom subdomain wordlist (optional upload)
+- 📁 **Endpoints File** - Known endpoints for fuzzing (optional upload)
+- 📁 **IPs File** - Target IP addresses (optional upload)
+- 📁 **Naming Rules File** - Custom naming conventions (optional upload)
+
+> **Note:** Currently, only **email** and **password** are required for registration. The optional API keys and file uploads are prepared for future features but not yet active in the registration flow.
+
+#### 🔐 Registration Flow
+
 **Registration Flow:**
 1. Navigate to http://localhost:3000/register
-2. Enter email, username, and password
-3. Click "Register"
-4. Check email for verification OTP
-5. Enter OTP on verification page
-6. Account activated!
+2. **Enter required fields:**
+   - Valid email address
+   - Strong password
+   - Confirm password (must match)
+3. Click "Register" button
+4. System automatically generates:
+   - `organization` field (extracted from email domain, e.g., `@gmail.com` → `gmail.com`)
+   - `name` field (extracted from email prefix, e.g., `user@domain.com` → `user`)
+5. **Email verification:**
+   - Check your email for 6-digit OTP (One-Time Password)
+   - OTP expires in 10 minutes
+   - If SMTP not configured, auto-verification happens (check logs)
+6. Enter OTP on verification page
+7. Account activated! You can now login
+
+**Important Notes:**
+- ⚠️ **Email must be unique** - Cannot register with an already registered email
+- 🔒 **Password is hashed** - Stored securely using bcrypt
+- 📧 **Email verification required** - Account won't be fully active until OTP verification
+- ⏰ **OTP expires in 10 minutes** - Request a new OTP if expired
 
 **Login:**
 1. Go to http://localhost:3000/login

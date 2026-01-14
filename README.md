@@ -4,11 +4,13 @@
 
 **A comprehensive automated vulnerability scanner with AI-powered recursive investigation, subdomain enumeration, and vulnerability assessment**
 
-[Features](#-key-features) • [Installation](#-quick-start) • [Configuration](#-configuration) • [Usage](#-usage) • [API Keys](#-api-keys-setup)
+[Features](#-key-features) • [Installation](#-quick-start) • [Recent Updates](#-recent-major-updates-january-2026) • [Configuration](#-configuration) • [Usage](#-usage)
 
-[![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-16%2B-green.svg)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-Compatible-blue.svg)](https://www.docker.com/)
+[![Flask](https://img.shields.io/badge/Flask-3.1.0-black.svg)](https://flask.palletsprojects.com/)
+[![React](https://img.shields.io/badge/React-18-61dafb.svg)](https://reactjs.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 </div>
@@ -18,24 +20,21 @@
 ## 📋 Table of Contents
 
 - [Project Overview](#-project-overview)
+- [Recent Major Updates](#-recent-major-updates-january-2026)
 - [Key Features](#-key-features)
 - [Architecture](#-architecture)
+- [Security Tools Integrated](#-security-tools-integrated)
 - [Prerequisites](#-prerequisites)
 - [Quick Start](#-quick-start)
-  - [Method 1: Docker Deployment (Recommended)](#method-1-docker-deployment-recommended)
-  - [Method 2: Manual Installation](#method-2-manual-installation)
+- [Asset Management System](#-asset-management-system-new)
+- [Authentication System](#-authentication-system)
 - [API Keys Setup](#-api-keys-setup)
 - [Configuration](#-configuration)
 - [Subfinder Pipeline Setup](#-subfinder-pipeline-setup)
 - [ZAP Setup](#-owasp-zap-setup)
 - [Running the Application](#-running-the-application)
-- [Features in Detail](#-features-in-detail)
-- [AI-Powered Recursive Recon](#-ai-powered-recursive-recon)
+- [Development Features](#-development-features)
 - [Troubleshooting](#-troubleshooting)
-- [Security Best Practices](#-security-best-practices)
-- [Contributing](#-contributing)
-
----
 
 ---
 
@@ -43,17 +42,254 @@
 
 This **Vulnerability Scanner** is a full-stack application designed for comprehensive security reconnaissance and vulnerability assessment. It combines multiple industry-standard security tools with AI-powered analysis to provide deep insights into your target's security posture.
 
-The platform features:
-- 🌐 **React + TypeScript Frontend** with modern UI/UX
-- 🐍 **Python Flask Backend** with RESTful API
-- 🔄 **Celery Task Queue** for asynchronous scanning
-- 🗄️ **MongoDB** for data persistence
-- 🤖 **AI-Powered Analysis** using Cohere API
-- 📊 **Real-time Statistics Dashboard**
-- 📄 **PDF Report Generation**
-- 🔐 **User Authentication & Authorization**
+### Core Technology Stack
+
+**Frontend:**
+- ⚛️ React 18 + TypeScript
+- 🎨 TailwindCSS for modern UI
+- 📱 Vite 6.3.5 for fast builds with HMR
+- 🗺️ Mapbox GL for geolocation visualization
+- 🔔 react-hot-toast for notifications
+- 🎯 lucide-react for icons
+
+**Backend:**
+- 🐍 Python 3.11 + Flask 3.1.0
+- 🔐 JWT authentication with HTTP-only cookies
+- 🗄️ MongoDB for data persistence
+- 🔄 Celery for asynchronous task execution
+- 📨 Redis as message broker
+- 📊 Real-time scan streaming
+
+**DevOps:**
+- 🐳 Docker + Docker Compose
+- 🔄 Hot-reload enabled for development
+- 🌐 Multi-container architecture
+- 📦 Environment-aware tool execution
 
 > ⚠️ **LEGAL WARNING:** This tool is intended for **authorized security testing only**. Scanning targets without explicit permission is illegal and unethical. Always obtain proper authorization before conducting any security assessments.
+
+---
+
+## 🆕 Recent Major Updates (January 2026)
+
+### 1. Complete Asset Management System ✨
+
+**New Features:**
+- **Full CRUD Operations**: Create, Read, Update, Delete assets
+- **Dark Theme UI**: Matching application's #1a1f3a background with #252b48 containers
+- **Click-to-View Modal**: Detailed asset information display with organized sections
+- **Sidebar Navigation**: Quick access to all saved assets with counts
+- **Specific API Keys**: Separate fields for Shodan and FOFA keys with hints
+- **Optional Field Labels**: Clear indication of required vs optional fields
+
+**Technical Implementation:**
+- **Frontend**: `Frontend/src/components/asset/AssetForm.tsx` (627 lines)
+  - Cookie-based authentication using `credentials: 'include'`
+  - Comprehensive null/undefined safety checks
+  - Fallback handling for legacy database schemas
+  - Real-time asset list updates after operations
+
+- **Backend**: `Backend/main.py`
+  - POST `/api/assets` (Line 489-540): Create assets with validation
+  - GET `/api/assets` (Line 543-558): Fetch user's assets
+  - DELETE `/api/assets/<id>` (Line 559-580): Delete with authorization
+  - All endpoints use `@jwt_required()` decorator
+
+**Data Structure:**
+```python
+{
+  "_id": ObjectId,
+  "user_id": String,
+  "companyName": String (required),
+  "domains": Array<String>,
+  "ipAddresses": Array<String>,
+  "endpoints": Array<String>,
+  "shodanKey": String (optional),
+  "fofaKey": String (optional),
+  "created_at": DateTime,
+  "updated_at": DateTime
+}
+```
+
+### 2. Fixed Authentication System 🔐
+
+**Previous Issue:** Application was looking for localStorage tokens that don't exist.
+
+**Solution:**
+- ✅ Converted to **HTTP-only cookie authentication**
+- ✅ All fetch requests now use `credentials: 'include'`
+- ✅ Removed localStorage token logic completely
+- ✅ Automatic cookie management by browser
+
+**Files Modified:**
+- `Frontend/src/components/asset/AssetForm.tsx`: All API calls use cookies
+- `Frontend/src/context/AuthContext.tsx`: Uses `/auth/me` endpoint
+- `Backend/main.py`: JWT stored in HTTP-only cookies
+
+**Benefits:**
+- 🛡️ More secure (XSS-resistant)
+- 🔄 Automatic token refresh
+- 🚫 No manual token management needed
+
+### 3. Complete Security Tools Integration 🛠️
+
+**All Tools Now Fully Functional:**
+
+| Tool | Version | Purpose | Status |
+|------|---------|---------|--------|
+| **Nmap** | 7.95 | Port scanning & service detection | ✅ Working |
+| **Nikto** | Latest | Web server vulnerability scanning | ✅ Working |
+| **SQLMap** | Latest | SQL injection detection | ✅ Working |
+| **FFUF** | 2.1.0 | Directory bruteforcing | ✅ Working |
+| **testssl.sh** | Latest | SSL/TLS security testing | ✅ Working |
+| **WPScan** | Latest | WordPress vulnerability scanning | ✅ Working |
+| **WhatWeb** | Latest | Technology fingerprinting | ✅ Working |
+| **Subfinder** | Latest | Subdomain enumeration | ✅ Working |
+| **DNSx** | Latest | DNS validation | ✅ Working |
+| **HTTPx** | Latest | HTTP probing | ✅ Working |
+| **Nuclei** | Latest | Vulnerability scanning | ✅ Working |
+
+**Installation Methods:**
+
+```dockerfile
+# Dockerfile.backend
+
+# System packages (apt)
+RUN apt update && apt install -y \
+    curl unzip git wget \
+    ruby ruby-dev \
+    whatweb \
+    dnsutils iputils-ping nmap
+
+# GitHub installations
+RUN git clone --depth 1 https://github.com/sullo/nikto /opt/nikto
+RUN git clone --depth 1 https://github.com/sqlmapproject/sqlmap.git /opt/sqlmap  
+RUN git clone --depth 1 https://github.com/drwetter/testssl.sh.git /opt/testssl.sh
+
+# Binary installations
+RUN curl -L https://github.com/ffuf/ffuf/releases/download/v2.1.0/ffuf_2.1.0_linux_amd64.tar.gz | \
+    tar -xzf - -C /usr/local/bin
+```
+
+### 4. Environment Detection System 🌍
+
+**Cross-Platform Tool Execution:**
+
+Created `Backend/utils/automated_tools/env_helper.py` for automatic environment detection:
+
+```python
+def is_docker():
+    """Detects if running in Docker container"""
+    if os.path.exists('/.dockerenv'):
+        return True
+    with open('/proc/1/cgroup', 'r') as f:
+        return 'docker' in f.read()
+
+def get_command_prefix():
+    """Returns appropriate command prefix"""
+    if is_docker():
+        return []  # Direct execution
+    elif os.name == 'nt':
+        return ['wsl', '-d', 'Ubuntu-22.04']  # Windows WSL
+    else:
+        return []  # Native Linux
+```
+
+**Benefits:**
+- ✅ Works in Docker containers
+- ✅ Works on Windows with WSL
+- ✅ Works on native Linux
+- ✅ No hardcoded paths
+- ✅ Automatic path detection
+
+**Files Using Environment Detection:**
+- `Backend/nmap.py`: Nmap execution with 300s timeout
+- `Backend/ffuf.py`: FFUF path detection
+- `Backend/utils/automated_tools/wpscan.py`: WPScan wrapper
+- `Backend/utils/automated_tools/nikto.py`: Nikto wrapper
+- `Backend/utils/automated_tools/testssl_runner.py`: testssl.sh wrapper
+- `Backend/utils/automated_tools/sqlmap.py`: SQLMap wrapper (NEW)
+
+### 5. SQLMap Integration 💉
+
+**New File:** `Backend/utils/automated_tools/sqlmap.py`
+
+**Features:**
+- ✅ Environment-aware execution
+- ✅ 120-second timeout with threading
+- ✅ ANSI color code stripping
+- ✅ Intelligent result summarization
+- ✅ Vulnerability detection in output
+
+**Usage:**
+```python
+from Backend.utils.automated_tools.sqlmap import run_sqlmap_scan
+
+result = run_sqlmap_scan("sqlmap -u 'https://example.com' --batch --risk=1")
+```
+
+**Integration:**
+- Added to `Backend/utils/tool_executor.py`
+- Accessible via LLM command suggestions
+- Automatic timeout handling
+
+### 6. Performance & Timeout Fixes ⏱️
+
+**Nmap Timeout Extended:**
+- **Before**: 60 seconds (too short for comprehensive scans)
+- **After**: 300 seconds (5 minutes)
+- **File**: `Backend/nmap.py` line ~35
+
+**Why This Matters:**
+- Large networks need time to scan
+- Prevents false "timeout" errors
+- Allows thorough service detection
+
+### 7. Auto-Reload Development Mode 🔄
+
+**Enabled Flask Debug Mode:**
+
+```dockerfile
+# Dockerfile.backend
+ENV FLASK_ENV=development
+ENV FLASK_DEBUG=1
+```
+
+**In main.py:**
+```python
+app.run(host="0.0.0.0", port=5000, debug=True)
+```
+
+**Benefits:**
+- ✅ Code changes reload automatically
+- ✅ No need to restart containers
+- ✅ Faster development cycle
+- ✅ Better error messages
+
+### 8. Centralized API Configuration 🔧
+
+**New File:** `Frontend/src/config/api.ts`
+
+**Purpose:** Single source of truth for API endpoints
+
+```typescript
+export const API_CONFIG = {
+  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
+};
+
+// Usage in components:
+fetch(`${API_CONFIG.baseURL}/api/assets`)
+```
+
+**Files Using API_CONFIG:**
+- `Frontend/src/components/asset/AssetForm.tsx`
+- `Frontend/src/components/scan/*.tsx`
+- `Frontend/src/context/AuthContext.tsx`
+
+**Benefits:**
+- ✅ Easy environment switching
+- ✅ No hardcoded URLs
+- ✅ Type-safe imports
 
 ---
 
@@ -492,6 +728,306 @@ http://localhost:3000
 ```
 
 ---
+
+## 📦 Asset Management System **NEW ✨**
+
+The application now includes a comprehensive Asset Management system for organizing and tracking your security testing targets.
+
+### Features
+
+- ✅ **Create, Read, Update, Delete (CRUD)** operations
+- ✅ **Organized Storage** - All assets linked to your user account
+- ✅ **Quick Access** - Click any asset to view full details
+- ✅ **API Key Management** - Store Shodan and FOFA keys per asset
+- ✅ **Multi-Target Support** - Multiple domains, IPs, and endpoints per asset
+
+### Asset Structure
+
+Each asset can contain:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| **Company Name** | String | ✅ Yes | Organization or project name |
+| **Domains** | Array | ❌ Optional | List of domain names (e.g., example.com) |
+| **IP Addresses** | Array | ❌ Optional | List of IP addresses to scan |
+| **Endpoints** | Array | ❌ Optional | Specific URLs or API endpoints |
+| **Shodan Key** | String | ❌ Optional | Your Shodan API key for this asset |
+| **FOFA Key** | String | ❌ Optional | Your FOFA API key for this asset |
+
+### Using Asset Management
+
+#### 1. Navigate to Assets Page
+
+From the dashboard, click **"Assets"** in the navigation menu or visit:
+```
+http://localhost:3000/assets
+```
+
+#### 2. Create a New Asset
+
+Click the **"Add New Asset"** button and fill in the form:
+
+```
+Company Name: Acme Corporation          [Required]
+Domains: acme.com, www.acme.com        [Optional - comma-separated]
+IP Addresses: 192.168.1.1, 10.0.0.1    [Optional - comma-separated]
+Endpoints: https://api.acme.com/v1     [Optional - comma-separated]
+Shodan API Key: **********************  [Optional]
+FOFA API Key: ************************  [Optional]
+```
+
+Click **"Save Asset"** to store.
+
+#### 3. View Asset Details
+
+Click on any asset card in the list to open a modal with full details:
+
+- All domains, IPs, and endpoints displayed
+- API keys shown (with masking for security)
+- Creation and update timestamps
+- Quick copy buttons for values
+
+#### 4. Delete an Asset
+
+Click the **trash icon** (🗑️) on an asset card and confirm deletion.
+
+### Asset Data Flow
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Frontend UI                            │
+│  ┌────────────┐  ┌────────────┐  ┌────────────┐           │
+│  │ Asset Form │  │ Asset List │  │ Asset Modal│           │
+│  └─────┬──────┘  └─────┬──────┘  └─────┬──────┘           │
+└────────┼───────────────┼───────────────┼──────────────────┘
+         │               │               │
+         ▼               ▼               ▼
+    POST /api/assets  GET /api/assets  View Details
+         │               │               
+         ▼               ▼               
+┌─────────────────────────────────────────────────────────────┐
+│                    Backend API (Flask)                      │
+│  ┌──────────────────────────────────────────────────────┐  │
+│  │  @jwt_required() - Validates HTTP-only cookie        │  │
+│  └──────────────────────────────────────────────────────┘  │
+│                           │                                 │
+│                           ▼                                 │
+│  ┌──────────────────────────────────────────────────────┐  │
+│  │  Asset Operations:                                    │  │
+│  │  - Create: user_id + asset data → MongoDB           │  │
+│  │  - Read: filter by user_id                           │  │
+│  │  - Delete: verify user_id matches before deletion    │  │
+│  └──────────────────────────────────────────────────────┘  │
+└───────────────────────────┬─────────────────────────────────┘
+                            │
+                            ▼
+                   ┌─────────────────┐
+                   │    MongoDB      │
+                   │  "assets" coll  │
+                   └─────────────────┘
+```
+
+### API Endpoints
+
+**Create Asset:**
+```http
+POST /api/assets
+Content-Type: application/json
+Cookie: access_token_cookie=<jwt>
+
+{
+  "companyName": "Example Corp",
+  "domains": ["example.com", "www.example.com"],
+  "ipAddresses": ["192.168.1.1"],
+  "endpoints": ["https://api.example.com"],
+  "shodanKey": "optional-shodan-key",
+  "fofaKey": "optional-fofa-key"
+}
+```
+
+**Get All User Assets:**
+```http
+GET /api/assets
+Cookie: access_token_cookie=<jwt>
+
+Response: [
+  {
+    "_id": "65abc123...",
+    "user_id": "user123",
+    "companyName": "Example Corp",
+    "domains": ["example.com"],
+    ...
+  }
+]
+```
+
+**Delete Asset:**
+```http
+DELETE /api/assets/<asset_id>
+Cookie: access_token_cookie=<jwt>
+```
+
+### Frontend Components
+
+**Main Component:** `Frontend/src/components/asset/AssetForm.tsx`
+
+Key Features:
+- Cookie-based authentication with `credentials: 'include'`
+- Real-time validation and error handling
+- Toast notifications for user feedback
+- Automatic asset list refresh after operations
+- Modal view for detailed asset information
+- Dark theme matching application style (#1a1f3a, #252b48)
+
+### Backend Implementation
+
+**File:** `Backend/main.py`
+
+**Create Asset (Lines 489-540):**
+```python
+@app.route('/api/assets', methods=['POST'])
+@jwt_required()
+def create_asset():
+    current_user = get_jwt_identity()
+    data = request.get_json()
+    
+    asset = {
+        "user_id": current_user,
+        "companyName": data.get('companyName'),
+        "domains": data.get('domains', []),
+        "ipAddresses": data.get('ipAddresses', []),
+        "endpoints": data.get('endpoints', []),
+        "shodanKey": data.get('shodanKey'),
+        "fofaKey": data.get('fofaKey'),
+        "created_at": datetime.utcnow(),
+        "updated_at": datetime.utcnow()
+    }
+    
+    result = collection_assets.insert_one(asset)
+    return jsonify({"message": "Asset created", "id": str(result.inserted_id)})
+```
+
+**Get Assets (Lines 543-558):**
+```python
+@app.route('/api/assets', methods=['GET'])
+@jwt_required()
+def get_assets():
+    current_user = get_jwt_identity()
+    assets = list(collection_assets.find({"user_id": current_user}))
+    
+    # Convert ObjectId to string
+    for asset in assets:
+        asset['_id'] = str(asset['_id'])
+    
+    return jsonify(assets)
+```
+
+**Delete Asset (Lines 559-580):**
+```python
+@app.route('/api/assets/<asset_id>', methods=['DELETE'])
+@jwt_required()
+def delete_asset(asset_id):
+    current_user = get_jwt_identity()
+    
+    # Verify ownership before deletion
+    result = collection_assets.delete_one({
+        "_id": ObjectId(asset_id),
+        "user_id": current_user
+    })
+    
+    if result.deleted_count == 0:
+        return jsonify({"error": "Asset not found"}), 404
+    
+    return jsonify({"message": "Asset deleted successfully"})
+```
+
+### Security Features
+
+- 🔐 **JWT Authentication Required** - All endpoints protected
+- 🍪 **HTTP-only Cookies** - XSS-resistant token storage
+- 👤 **User Isolation** - Users can only access their own assets
+- ✅ **Ownership Verification** - DELETE operations verify user_id
+- 🛡️ **Input Validation** - All data sanitized before storage
+
+---
+
+## 🔐 Authentication System
+
+The application uses **JWT (JSON Web Tokens)** stored in **HTTP-only cookies** for secure authentication.
+
+### Authentication Flow
+
+```
+┌──────────────┐
+│   Register   │
+│   /signup    │
+└──────┬───────┘
+       │
+       ▼
+┌──────────────────────────┐
+│  Email Verification OTP  │
+│  /verify-email           │
+└──────┬───────────────────┘
+       │
+       ▼
+┌──────────────┐
+│    Login     │
+│   /login     │
+└──────┬───────┘
+       │
+       ▼
+┌──────────────────────────────────────┐
+│  JWT Token Set in HTTP-only Cookie   │
+│  Set-Cookie: access_token_cookie=... │
+└──────┬───────────────────────────────┘
+       │
+       ▼
+┌──────────────────────────────────────┐
+│  All Requests Include Cookie         │
+│  fetch(url, {credentials: 'include'}) │
+└───────────────────────────────────────┘
+```
+
+### Why HTTP-only Cookies?
+
+| Method | Security | Auto-Management | XSS Protection |
+|--------|----------|-----------------|----------------|
+| **localStorage** | ❌ Low | ❌ Manual | ❌ Vulnerable |
+| **HTTP-only Cookie** | ✅ High | ✅ Automatic | ✅ Protected |
+
+**Benefits:**
+- Cannot be accessed by JavaScript (XSS protection)
+- Automatically sent with every request
+- Managed by browser
+- More secure than localStorage
+
+### Frontend Authentication
+
+All API calls must include `credentials: 'include'`:
+
+```typescript
+const response = await fetch(`${API_CONFIG.baseURL}/api/assets`, {
+  method: 'GET',
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  credentials: 'include'  // Critical for cookie authentication
+});
+```
+
+### Backend Authentication
+
+Protected routes use `@jwt_required()` decorator:
+
+```python
+from flask_jwt_extended import jwt_required, get_jwt_identity
+
+@app.route('/api/protected', methods=['GET'])
+@jwt_required()
+def protected_route():
+    current_user = get_jwt_identity()
+    return jsonify({"user": current_user})
+```
 
 ---
 
@@ -2376,6 +2912,172 @@ AI_RECON_CONFIG = {
 
 ## 🐛 Troubleshooting
 
+### Recently Fixed Issues (January 2026) ✅
+
+#### ✅ **FIXED:** Asset Management Black Screen
+
+**Problem:** When saving assets at `/assets`, page showed black screen.
+
+**Root Cause:** 
+1. Incorrect toast notification syntax (`toast({type, message})` instead of `toast.success()`)
+2. Authentication not using cookies
+3. Missing null/undefined checks for legacy data
+
+**Solution Applied:**
+- Fixed toast syntax to use `toast.success()` and `toast.error()`
+- Added `credentials: 'include'` to all fetch calls
+- Implemented data normalization: `companyName || company_name || 'Unknown Company'`
+- Added array safety checks: `domains || []`, `ipAddresses || ip_addresses || []`
+
+**Files Modified:**
+- `Frontend/src/components/asset/AssetForm.tsx` (627 lines)
+
+---
+
+#### ✅ **FIXED:** "No authentication token found" despite being logged in
+
+**Problem:** App was searching for tokens in localStorage that don't exist.
+
+**Root Cause:** Backend uses HTTP-only cookies, but frontend was checking localStorage.
+
+**Solution Applied:**
+- Removed all localStorage token logic
+- Added `credentials: 'include'` to all API calls
+- Browser now automatically handles cookie authentication
+
+**Benefits:**
+- More secure (XSS-resistant)
+- No manual token management
+- Automatic cookie refresh
+
+---
+
+#### ✅ **FIXED:** Security Tools Not Found (nikto, testssl.sh, sqlmap, ffuf)
+
+**Problem:** Multiple tools showing "Tool not found" or "Unknown tool" errors.
+
+**Root Cause:** Tools not installed in Docker container.
+
+**Solution Applied:**
+
+**Dockerfile.backend additions:**
+```dockerfile
+# Install from GitHub
+RUN git clone --depth 1 https://github.com/sullo/nikto /opt/nikto && \
+    ln -s /opt/nikto/program/nikto.pl /usr/local/bin/nikto
+
+RUN git clone --depth 1 https://github.com/sqlmapproject/sqlmap.git /opt/sqlmap && \
+    ln -s /opt/sqlmap/sqlmap.py /usr/local/bin/sqlmap
+
+RUN git clone --depth 1 https://github.com/drwetter/testssl.sh.git /opt/testssl.sh && \
+    ln -s /opt/testssl.sh/testssl.sh /usr/local/bin/testssl.sh && \
+    ln -s /opt/testssl.sh/testssl.sh /usr/local/bin/testssl
+
+# Install FFUF binary
+RUN curl -L https://github.com/ffuf/ffuf/releases/download/v2.1.0/ffuf_2.1.0_linux_amd64.tar.gz | \
+    tar -xzf - -C /usr/local/bin
+```
+
+**New Files Created:**
+- `Backend/utils/automated_tools/sqlmap.py` (69 lines)
+
+**Verification:**
+```bash
+docker exec flask-backend nikto -Version
+docker exec flask-backend sqlmap --version
+docker exec flask-backend ffuf -V
+docker exec flask-backend testssl.sh --version
+```
+
+---
+
+#### ✅ **FIXED:** Nmap "[Errno 2] No such file or directory: 'wsl'"
+
+**Problem:** Nmap trying to execute WSL commands inside Docker container.
+
+**Root Cause:** Hardcoded command execution without environment detection.
+
+**Solution Applied:**
+
+Created environment detection in `Backend/nmap.py`:
+
+```python
+def is_docker():
+    """Detect if running in Docker container"""
+    if os.path.exists('/.dockerenv'):
+        return True
+    try:
+        with open('/proc/1/cgroup', 'r') as f:
+            return 'docker' in f.read()
+    except:
+        return False
+
+# Conditional command building
+if is_docker():
+    command = ["nmap", "-Pn", target]  # Direct execution
+elif os.name == 'nt':
+    command = ["wsl", "-d", "Ubuntu-22.04", "nmap", "-Pn", target]  # Windows
+else:
+    command = ["nmap", "-Pn", target]  # Linux
+```
+
+**Files Modified:**
+- `Backend/nmap.py`
+- `Backend/ffuf.py`
+- `Backend/utils/automated_tools/wpscan.py`
+- `Backend/utils/automated_tools/env_helper.py` (NEW - 45 lines)
+
+---
+
+#### ✅ **FIXED:** Nmap Timeout After 60 Seconds
+
+**Problem:** Nmap scans timing out for large networks.
+
+**Solution Applied:**
+- Increased timeout from 60s to 300s (5 minutes)
+- Added debug logging for timeout tracking
+
+```python
+# In Backend/nmap.py
+result = subprocess.run(
+    command, 
+    capture_output=True, 
+    text=True, 
+    timeout=300  # Changed from 60
+)
+```
+
+---
+
+#### ✅ **FIXED:** Manual Container Restart Required After Code Changes
+
+**Problem:** Had to run `docker-compose restart` after every code change.
+
+**Solution Applied:**
+
+**Dockerfile.backend:**
+```dockerfile
+ENV FLASK_ENV=development
+ENV FLASK_DEBUG=1
+```
+
+**docker-compose.yml:**
+```yaml
+services:
+  flask-backend:
+    volumes:
+      - ./Backend:/app  # Hot reload enabled
+```
+
+**Backend/main.py:**
+```python
+app.run(host="0.0.0.0", port=5000, debug=True)
+```
+
+**Result:** Code changes now reload automatically without container restart.
+
+---
+
 ### Common Issues
 
 #### Backend won't start
@@ -2384,15 +3086,15 @@ AI_RECON_CONFIG = {
 
 **Solution:**
 ```bash
-# Check MongoDB is running
-sudo systemctl status mongod
+# Check MongoDB is running in Docker
+docker-compose ps
 
-# Start MongoDB
-sudo systemctl start mongod
+# Check MongoDB logs
+docker-compose logs mongo-db
 
-# Or with Docker
-docker ps | grep mongo
-docker start mongodb
+# Restart services
+docker-compose down
+docker-compose up -d
 ```
 
 ---
@@ -2401,9 +3103,10 @@ docker start mongodb
 
 **Solution:**
 ```bash
-cd Backend
-source venv/bin/activate
-pip install -r requirements.txt
+# Rebuild Docker images
+docker-compose down
+docker-compose build --no-cache flask-backend
+docker-compose up -d
 ```
 
 ---
@@ -2415,22 +3118,14 @@ pip install -r requirements.txt
 **Solution:**
 ```bash
 # Check Redis is running
-redis-cli ping
+docker-compose exec flask-backend redis-cli ping
 # Should return "PONG"
 
-# Restart Celery worker
-# Kill existing worker (Ctrl+C)
-celery -A celery_worker.celery_app worker --loglevel=info --pool=solo
-```
+# Check Celery worker logs
+docker-compose logs -f flask-backend
 
----
-
-**Error:** `ValueError: not enough values to unpack` on Windows
-
-**Solution:**
-Use `--pool=solo` flag:
-```bash
-celery -A celery_worker.celery_app worker --loglevel=info --pool=solo
+# Restart Celery (included in flask-backend container)
+docker-compose restart flask-backend
 ```
 
 ---
@@ -2444,6 +3139,7 @@ celery -A celery_worker.celery_app worker --loglevel=info --pool=solo
 cd Frontend
 rm -rf node_modules package-lock.json
 npm install
+npm run dev
 ```
 
 ---
@@ -2451,55 +3147,51 @@ npm install
 **Error:** `CORS policy blocked`
 
 **Solution:**
-Check Backend CORS configuration in `main.py`:
+Verify backend CORS in `Backend/main.py`:
 ```python
-CORS(app, origins=["http://localhost:3000"])
-```
-
----
-
-#### ZAP connection issues
-
-**Error:** `Connection refused to localhost:8080`
-
-**Solution:**
-```bash
-# Verify ZAP is running
-curl http://localhost:8080
-
-# Start ZAP in daemon mode
-zap.sh -daemon -host localhost -port 8080 -config api.key=your_key
-
-# Check firewall rules
-sudo ufw status
+CORS(app, origins=["http://localhost:3000"], supports_credentials=True)
 ```
 
 ---
 
 #### Scan failures
 
-**Error:** `Tool not found: subfinder`
+**Error:** `FFUF results showing "N/A"`
+
+**Potential Cause:** Missing wordlist file.
 
 **Solution:**
 ```bash
-# Install missing tool
-go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+# Check if wordlist exists
+docker exec flask-backend ls -la /app/tools/wordlists/
 
-# Or update TOOLS_DIR in .env
-TOOLS_DIR=/path/to/tools
+# Download common wordlist
+docker exec flask-backend wget \
+  https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/common.txt \
+  -O /app/tools/wordlists/common.txt
+
+# Or mount your wordlists
+# In docker-compose.yml:
+# volumes:
+#   - ./Backend:/app
+#   - ./wordlists:/app/tools/wordlists
 ```
 
 ---
 
-**Error:** `Permission denied: knockpy`
+**Error:** `Tool not found` for custom tools
 
 **Solution:**
 ```bash
-# Make tools executable
-chmod +x /path/to/tools/*
+# Verify tool is installed
+docker exec flask-backend which <tool-name>
 
-# Or reinstall with pip
-pip install knockpy --upgrade
+# Check environment detection
+docker exec flask-backend python3 -c "from Backend.utils.automated_tools.env_helper import is_docker; print(f'Docker: {is_docker()}')"
+
+# Manually install missing tool
+docker exec -it flask-backend bash
+apt update && apt install <tool-name>
 ```
 
 ---
@@ -2510,9 +3202,13 @@ pip install knockpy --upgrade
 
 **Solution:**
 - Verify Gmail App Password (not regular password)
-- Enable "Less secure app access" if needed
-- Check SMTP settings in `.env`
-- Try with different email provider
+- Enable 2FA and generate App Password: https://myaccount.google.com/apppasswords
+- Check SMTP settings in `Backend/.env`:
+  ```
+  MAIL_USERNAME=your-email@gmail.com
+  MAIL_PASSWORD=your-app-password
+  ```
+- Verify firewall allows port 587
 
 ---
 

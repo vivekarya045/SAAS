@@ -29,6 +29,10 @@ export const API_CONFIG = {
     authChangePassword: '/auth/change-password',
     authVerifyOtp: '/auth/verify-otp',
     authMe: '/auth/me',
+    
+    // Asset endpoints
+    assetsGet: '/api/assets',
+    assetsSave: '/api/assets'
   }
 };
 

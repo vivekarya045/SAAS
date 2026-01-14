@@ -18,7 +18,7 @@ import { Register } from './components/auth/Register'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { VerificationSuccess } from './components/auth/VerificationPage'
 import VerifyOtp from './components/auth/verify-otp'
-import { CompanyAssets } from './components/asset/AssetForm'
+import AssetForm from './components/asset/AssetForm'
 import ReconDashboard from './components/Statistics/ReconDashboard'
 import { Profile } from './pages/Profile'
 import { About } from './pages/About'
@@ -290,7 +290,7 @@ function App() {
             <Route path="/verification-success" element={<ProtectedRoute><VerificationSuccess /></ProtectedRoute>} />
             <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
             <Route path="/dashboard" element={<ProtectedRoute><ReconDashboard /></ProtectedRoute>} />
-            <Route path="/assets" element={<ProtectedRoute><CompanyAssets /></ProtectedRoute>} />
+            <Route path="/assets" element={<ProtectedRoute><AssetForm /></ProtectedRoute>} />
             <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
             <Route path="/about" element={<ProtectedRoute><About /></ProtectedRoute>} />
             

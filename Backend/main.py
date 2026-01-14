@@ -489,33 +489,101 @@ def results():
 @app.route("/api/assets", methods=["POST"])
 @jwt_required()
 def save_assets():
+    try:
+        user_id = get_jwt_identity()
+        app.logger.info(f"Save assets request from user: {user_id}")
+        
+        user = User.find_by_id(user_id)
+        if not user:
+            app.logger.error(f"User not found: {user_id}")
+            return jsonify({"error": "Unauthorized"}), 401
+
+        data = request.get_json()
+        if not data:
+            app.logger.error("Missing JSON body")
+            return jsonify({"error": "Missing JSON body"}), 400
+
+        app.logger.info(f"Received data: {data}")
+
+        company_name = data.get("companyName", "")
+        domains = data.get("domains", [])
+        ip_addresses = data.get("ipAddresses", [])
+        endpoints = data.get("endpoints", [])
+        shodan_key = data.get("shodanKey", "")
+        fofa_key = data.get("fofaKey", "")
+
+        # Validate company name
+        if not company_name:
+            app.logger.error("Company name is required")
+            return jsonify({"error": "Company name is required"}), 400
+
+        # Validate that at least one asset type is provided
+        if not domains and not ip_addresses and not endpoints:
+            app.logger.error("No assets provided")
+            return jsonify({"error": "At least one asset (domain, IP, or endpoint) must be provided"}), 400
+
+        asset_doc = {
+            "user_id": user_id,
+            "org": user.organization,
+            "companyName": company_name,
+            "domains": [d for d in domains if d],
+            "ipAddresses": [ip for ip in ip_addresses if ip],
+            "endpoints": [e for e in endpoints if e],
+            "shodanKey": shodan_key,
+            "fofaKey": fofa_key,
+            "created_at": datetime.utcnow(),
+            "updated_at": datetime.utcnow()
+        }
+
+        app.logger.info(f"Inserting asset: {asset_doc}")
+        result = db.assets.insert_one(asset_doc)
+        asset_doc["_id"] = str(result.inserted_id)
+        
+        app.logger.info(f"Asset saved successfully with ID: {result.inserted_id}")
+        return jsonify({"message": "Assets saved successfully", "asset_id": str(result.inserted_id)}), 201
+    
+    except Exception as e:
+        app.logger.error(f"Error saving assets: {str(e)}", exc_info=True)
+        return jsonify({"error": f"Internal server error: {str(e)}"}), 500
+
+
+@app.route("/api/assets", methods=["GET"])
+@jwt_required()
+def get_assets():
     user_id = get_jwt_identity()
     user = User.find_by_id(user_id)
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    data = request.get_json()
-    if not data:
-        return jsonify({"error": "Missing JSON body"}), 400
+    assets = list(db.assets.find({"user_id": user_id}).sort("created_at", -1))
+    
+    for asset in assets:
+        asset["_id"] = str(asset["_id"])
+    
+    return jsonify(assets), 200
 
-    domains = data.get("domains", [])
-    ips = data.get("ips", [])
-    endpoints = data.get("endpoints", [])
-    shodan_key = data.get("shodanKey", "")
-    fofa_key = data.get("fofaKey", "")
 
-    asset_doc = {
-        "org": user.organization,
-        "domains": domains,
-        "ips": ips,
-        "endpoints": endpoints,
-        "shodan_key": shodan_key,
-        "fofa_key": fofa_key,
-        "created_at": datetime.utcnow()
-    }
+@app.route("/api/assets/<asset_id>", methods=["DELETE"])
+@jwt_required()
+def delete_asset(asset_id):
+    user_id = get_jwt_identity()
+    user = User.find_by_id(user_id)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
 
-    db.assets.insert_one(asset_doc)
-    return jsonify({"message": "Assets saved successfully"}), 201
+    try:
+        from bson import ObjectId
+        result = db.assets.delete_one({
+            "_id": ObjectId(asset_id),
+            "user_id": user_id
+        })
+        
+        if result.deleted_count == 0:
+            return jsonify({"error": "Asset not found or unauthorized"}), 404
+        
+        return jsonify({"message": "Asset deleted successfully"}), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
 
 
 @app.route('/auth/register', methods=['POST'])

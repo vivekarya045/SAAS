@@ -6,6 +6,7 @@ from .automated_tools.nikto import run_nikto_scan
 from .automated_tools.curl import run_curl_scan
 from .automated_tools.dig import run_dig_custom
 from .automated_tools.whatweb import run_whatweb_scan
+from .automated_tools.sqlmap import run_sqlmap_scan
 # --------------------
 # TOOL-SPECIFIC FUNCTIONS
 # --------------------
@@ -61,6 +62,10 @@ def run_whatweb(command):
         print("❌ Could not extract URL from WhatWeb command.")
         return "Invalid URL"
 
+def run_sqlmap(command):
+    print("💉 Running SQLMap...")
+    return run_sqlmap_scan(command)
+
 # --------------------
 # TOOL EXECUTOR
 # --------------------
@@ -77,10 +82,12 @@ def run_command(command):
         run_nikto(command)
     elif tool == "testssl.sh":
         run_testssl(command)
-    elif tool=="dig":
+    elif tool == "dig":
         run_dig_custom(command)
-    elif tool=="whatweb":
+    elif tool == "whatweb":
         return run_whatweb(command)
+    elif tool == "sqlmap":
+        return run_sqlmap(command)
     else:
         print(f"❌ Unknown tool: {tool}")
 

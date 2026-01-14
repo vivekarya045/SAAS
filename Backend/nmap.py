@@ -44,7 +44,7 @@ def run_single_nmap_scan(subdomain):
     try:
         print(f"🔍 Running nmap scan on {subdomain}")
         print(f"📡 Command: {' '.join(command)}")
-        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
         output = result.stdout
 
         open_ports = []

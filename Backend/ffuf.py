@@ -1,12 +1,48 @@
 import subprocess
 import re
 import os
+import shutil
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TOOLS_DIR = os.path.join(BASE_DIR, "tools")
-FFUF_PATH = os.path.join(TOOLS_DIR, "ffuf.exe")
+def is_docker():
+    """Check if running inside a Docker container."""
+    if os.path.exists('/.dockerenv'):
+        return True
+    try:
+        with open('/proc/1/cgroup', 'r') as f:
+            return 'docker' in f.read()
+    except:
+        pass
+    return False
+
+def get_ffuf_path():
+    """Get the correct FFUF path based on environment."""
+    # First, check if ffuf is in system PATH
+    ffuf_cmd = shutil.which('ffuf')
+    if ffuf_cmd:
+        return ffuf_cmd
+    
+    # If not in PATH, check tools directory
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    TOOLS_DIR = os.path.join(BASE_DIR, "tools")
+    
+    if is_docker() or os.name != 'nt':
+        # Linux/Docker - look for regular ffuf binary
+        ffuf_linux = os.path.join(TOOLS_DIR, "ffuf")
+        if os.path.exists(ffuf_linux):
+            return ffuf_linux
+    else:
+        # Windows - look for ffuf.exe
+        ffuf_windows = os.path.join(TOOLS_DIR, "ffuf.exe")
+        if os.path.exists(ffuf_windows):
+            return ffuf_windows
+    
+    # Last resort - try system command
+    return "ffuf"
 
 def get_good_wordlists():
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    TOOLS_DIR = os.path.join(BASE_DIR, "tools")
+    
     good_lists = [
         ("wordlists/common.txt", "common.txt"),
         
@@ -19,13 +55,16 @@ def get_good_wordlists():
     ]
 
 def run_ffuf_scan(subdomain, wordlist_path):
+    # Get correct FFUF path for environment
+    ffuf_path = get_ffuf_path()
+    
     # Add scheme if missing
     if not subdomain.startswith("http://") and not subdomain.startswith("https://"):
         subdomain = "http://" + subdomain
 
     target_url = subdomain.rstrip("/") + "/FUZZ"
     cmd = [
-        FFUF_PATH,
+        ffuf_path,
         "-w", wordlist_path,
         "-u", target_url,
         "-mc", "200,300-399,403",

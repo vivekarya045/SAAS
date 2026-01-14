@@ -1,5 +1,7 @@
 # wpscan_runner.py
 import subprocess
+from .env_helper import wrap_command, get_shell_flag, is_docker
+import os
 
 
 def run_wpscan_custom(command, scan_id=None):
@@ -11,11 +13,35 @@ def run_wpscan_custom(command, scan_id=None):
     if "--random-user-agent" not in command:
         command += " --random-user-agent"
 
-
     print("🔒 Running WPScan...")
 
     try:
-        result = subprocess.run(f"wsl -d Ubuntu-22.04 {command}", shell=True, capture_output=True, text=True,timeout=200)
+        # Parse command and wrap with env prefix
+        cmd_parts = command.strip().split()
+        
+        # Detect environment and build command
+        if is_docker():
+            # In Docker, run directly
+            full_cmd = cmd_parts
+            use_shell = False
+        elif os.name == 'nt':
+            # On Windows, use WSL
+            full_cmd = ['wsl', '-d', 'Ubuntu-22.04'] + cmd_parts
+            use_shell = True
+        else:
+            # Native Linux
+            full_cmd = cmd_parts
+            use_shell = False
+        
+        print(f"📡 Command: {' '.join(full_cmd) if not use_shell else command}")
+        
+        result = subprocess.run(
+            full_cmd if not use_shell else f"wsl -d Ubuntu-22.04 {command}",
+            shell=use_shell,
+            capture_output=True,
+            text=True,
+            timeout=200
+        )
         output = result.stdout.strip()
         error_output = result.stderr.strip()
         full_output = output + ("\n" + error_output if error_output else "")

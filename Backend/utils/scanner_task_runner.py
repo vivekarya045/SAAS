@@ -141,24 +141,39 @@ def run_scan_once(domain, collection):
 
     # ✅ Use IST for scan_id timestamp
     scan_id = datetime.now(india).strftime("%Y%m%d%H%M%S") + "_" + str(uuid.uuid4())
-    print(f"[AUTO-SCAN] Starting scan session: {scan_id} for {domain}")
+    print(f"[AUTO-SCAN] ✅ Starting scan session: {scan_id} for domain: {domain}")
+    print(f"[AUTO-SCAN] 📍 Using tools from: {tools_dir}")
 
+    # Check if subfinder exists
+    if not os.path.exists(subfinder):
+        error_msg = f"Subfinder tool not found at: {subfinder}"
+        print(f"[AUTO-SCAN] ❌ ERROR: {error_msg}")
+        return {"status": "failed", "reason": error_msg}
+
+    print(f"[AUTO-SCAN] 🔍 Running subfinder for domain: {domain}")
     proc = subprocess.run(
         [subfinder, "-d", domain, "-silent"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
-        shell=True
+        text=True
     )
 
     if proc.returncode != 0:
-        print(f"[AUTO-SCAN] Subfinder failed: {proc.stderr}")
-        return {"status": "failed", "reason": "subfinder error"}
+        print(f"[AUTO-SCAN] ❌ Subfinder failed with exit code {proc.returncode}")
+        print(f"[AUTO-SCAN] ❌ Error output: {proc.stderr}")
+        return {"status": "failed", "reason": "subfinder error", "error": proc.stderr}
 
     subdomains = list(set(proc.stdout.strip().splitlines()))
+    
+    if not subdomains:
+        print(f"[AUTO-SCAN] ⚠️  No subdomains found for domain: {domain}")
+        return {"status": "completed", "domain": domain, "subdomains_found": 0, "subdomains_stored": 0, "scan_id": scan_id}
+    
+    print(f"[AUTO-SCAN] ✅ Found {len(subdomains)} subdomains")
     success_count = 0
 
     for i, sub in enumerate(subdomains, 1):
+        print(f"[AUTO-SCAN] 🔄 Processing subdomain {i}/{len(subdomains)}: {sub}")
         row = {
             "scan_id": scan_id,
             "subdomain": sub,
@@ -174,15 +189,17 @@ def run_scan_once(domain, collection):
             input=sub,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
-            shell=True
+            text=True
         )
         if dnsx_proc.returncode == 0 and dnsx_proc.stdout.strip():
             try:
                 dnsx_entry = json.loads(dnsx_proc.stdout.strip())
                 row.update({f"dnsx_{k}": v for k, v in dnsx_entry.items()})
+                print(f"[AUTO-SCAN]   ✅ DNSX completed for {sub}")
             except json.JSONDecodeError:
-                print(f"[AUTO-SCAN] JSON error in dnsx for {sub}")
+                print(f"[AUTO-SCAN]   ⚠️  DNSX JSON error for {sub}")
+        else:
+            print(f"[AUTO-SCAN]   ⚠️  DNSX failed for {sub}")
 
         # HTTPX
         httpx_proc = subprocess.run(
@@ -190,8 +207,7 @@ def run_scan_once(domain, collection):
             input=sub.encode(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=False,
-            shell=True
+            text=False
         )
         if httpx_proc.returncode == 0 and httpx_proc.stdout.strip():
             try:
@@ -204,33 +220,45 @@ def run_scan_once(domain, collection):
                                 row[f"httpx_tls_{subk}"] = subv
                         elif k != "tls":
                             row[f"httpx_{k}"] = v
+                    print(f"[AUTO-SCAN]   ✅ HTTPX completed for {sub}")
             except json.JSONDecodeError:
-                print(f"[AUTO-SCAN] JSON error in httpx for {sub}")
+                print(f"[AUTO-SCAN]   ⚠️  HTTPX JSON error for {sub}")
+        else:
+            print(f"[AUTO-SCAN]   ⚠️  HTTPX failed for {sub}")
 
         # Nuclei
         if "httpx_url" in row:
+            print(f"[AUTO-SCAN]   🔍 Running Nuclei scan for {row['httpx_url']}")
             nuclei_proc = subprocess.run(
                 [nuclei, "-u", row["httpx_url"], "-json", "-silent"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
-                shell=True
+                text=True
             )
             if nuclei_proc.returncode == 0 and nuclei_proc.stdout.strip():
                 try:
                     lines = nuclei_proc.stdout.strip().splitlines()
                     nuclei_results = [json.loads(line) for line in lines if line.strip()]
                     row["vulnerabilities"] = nuclei_results
+                    print(f"[AUTO-SCAN]   ✅ Nuclei found {len(nuclei_results)} vulnerabilities")
                 except json.JSONDecodeError:
-                    print(f"[AUTO-SCAN] JSON error in nuclei for {sub}")
+                    print(f"[AUTO-SCAN]   ⚠️  Nuclei JSON error for {sub}")
+            else:
+                print(f"[AUTO-SCAN]   ℹ️  Nuclei: No vulnerabilities found")
+        else:
+            print(f"[AUTO-SCAN]   ⚠️  Skipping Nuclei (no httpx_url)")
 
         try:
             collection.insert_one(row)
             success_count += 1
+            print(f"[AUTO-SCAN]   ✅ Saved to MongoDB ({success_count}/{len(subdomains)})")
         except Exception as e:
-            print(f"[AUTO-SCAN] MongoDB insert failed for {sub}: {e}")
+            print(f"[AUTO-SCAN]   ❌ MongoDB insert failed for {sub}: {e}")
 
-    print(f"[AUTO-SCAN] Done scanning {domain} with {success_count}/{len(subdomains)} stored.")
+    print(f"[AUTO-SCAN] 🎉 SCAN COMPLETED for {domain}")
+    print(f"[AUTO-SCAN] 📊 Results: {success_count}/{len(subdomains)} subdomains stored successfully")
+    print(f"[AUTO-SCAN] 🆔 Scan ID: {scan_id}")
+    
     return {
         "status": "completed",
         "domain": domain,

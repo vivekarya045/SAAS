@@ -4,16 +4,17 @@
 1. [Overview](#overview)
 2. [Tools Reference Table](#tools-reference-table)
 3. [Detailed Tool Documentation](#detailed-tool-documentation)
-4. [Setup Guide](#setup-guide)
-5. [Docker Configuration](#docker-configuration)
-6. [MCP Integration Guide](#mcp-integration-guide)
-7. [Architecture Flowchart](#architecture-flowchart)
+4. [Background Job System - Celery & Redis](#background-job-system---celery--redis) **NEW ✨**
+5. [Setup Guide](#setup-guide)
+6. [Docker Configuration](#docker-configuration)
+7. [MCP Integration Guide](#mcp-integration-guide)
+8. [Architecture Flowchart](#architecture-flowchart)
 
 ---
 
 ## Overview
 
-This vulnerability scanner is a comprehensive security testing platform that integrates multiple industry-standard tools to perform automated vulnerability assessments. The system uses a microservices architecture with a React frontend, FastAPI backend, and Celery for task management.
+This vulnerability scanner is a comprehensive security testing platform that integrates multiple industry-standard tools to perform automated vulnerability assessments. The system uses a microservices architecture with a React frontend, Flask backend, MongoDB for data storage, and **Celery with Redis for asynchronous task processing and scheduled scans**.
 
 ---
 
@@ -499,6 +500,326 @@ knockpy example.com --json --output results.json
 
 ---
 
+## Background Job System - Celery & Redis
+
+### Overview
+
+**Added:** January 15, 2026
+
+The vulnerability scanner now includes a complete background job processing system using **Celery** (distributed task queue) and **Redis** (message broker). This enables non-blocking scans, scheduled periodic tasks, and scalable architecture.
+
+### Components
+
+#### 1. Redis - Message Broker
+- **Version**: 7-alpine
+- **Port**: 6379
+- **Purpose**: Message broker for Celery, stores task results
+- **Container**: `redis`
+
+#### 2. Celery Worker
+- **Concurrency**: 12 workers (prefork)
+- **Purpose**: Executes background scan tasks
+- **Container**: `celery-worker`
+- **Command**: `celery -A tasks worker --loglevel=info`
+
+#### 3. Celery Beat
+- **Purpose**: Scheduler for periodic tasks
+- **Container**: `celery-beat`
+- **Command**: `celery -A tasks beat --loglevel=info`
+- **Schedule**: Daily scan at 3:40 PM IST
+
+### Task Definition
+
+**File**: `Backend/tasks.py`
+
+```python
+from celery import Celery
+from pymongo import MongoClient
+from utils.scanner_task_runner import run_scan_once
+from celery.schedules import crontab
+import os
+
+# Celery configuration
+broker_url = os.getenv('CELERY_BROKER_URL', 'redis://redis:6379/0')
+result_backend = os.getenv('CELERY_RESULT_BACKEND', 'redis://redis:6379/0')
+app = Celery("scanner_tasks", broker=broker_url, backend=result_backend)
+app.conf.timezone = os.getenv('TZ', 'Asia/Kolkata')
+
+# MongoDB connection
+mongo_uri = os.getenv('MONGO_URI', 'mongodb://mongo:27017/')
+client = MongoClient(mongo_uri)
+db = client["subdomain_scanner"]
+collection = db["scan_results_subfinder"]
+
+@app.task(name="periodic_subdomain_scan")
+def periodic_subdomain_scan(domain=None):
+    """
+    Scan a domain for subdomains. 
+    If domain is not provided, uses AUTO_SCAN_DOMAIN from environment.
+    """
+    if not domain:
+        domain = os.getenv('AUTO_SCAN_DOMAIN', 'iitm.ac.in')
+    return run_scan_once(domain, collection)
+
+# Scheduled task configuration
+app.conf.beat_schedule = {
+    'run-auto-scan-daily-at-3-30pm': {
+        'task': 'periodic_subdomain_scan',
+        'schedule': crontab(minute=40, hour=15),  # 3:40 PM IST
+    }
+}
+```
+
+### Scan Runner with Improved Logging
+
+**File**: `Backend/utils/scanner_task_runner.py`
+
+**Key Features:**
+- ✅ Clear emoji-based logging (✅ success, ❌ error, ⚠️ warning, 🔍 info)
+- ✅ Tool existence validation
+- ✅ Progress indicators (subdomain 1/5)
+- ✅ Detailed error messages
+- ✅ Fixed subprocess calls (removed `shell=True`)
+
+**Example Log Output:**
+```
+[AUTO-SCAN] ✅ Starting scan session: 20260115151710_ce5b... for domain: example.com
+[AUTO-SCAN] 📍 Using tools from: /app/tools
+[AUTO-SCAN] 🔍 Running subfinder for domain: example.com
+[AUTO-SCAN] ✅ Found 5 subdomains
+[AUTO-SCAN] 🔄 Processing subdomain 1/5: api.example.com
+[AUTO-SCAN]   ✅ DNSX completed for api.example.com
+[AUTO-SCAN]   ✅ HTTPX completed for api.example.com
+[AUTO-SCAN]   🔍 Running Nuclei scan for https://api.example.com
+[AUTO-SCAN]   ✅ Nuclei found 2 vulnerabilities
+[AUTO-SCAN]   ✅ Saved to MongoDB (1/5)
+[AUTO-SCAN] 🎉 SCAN COMPLETED for example.com
+[AUTO-SCAN] 📊 Results: 5/5 subdomains stored successfully
+[AUTO-SCAN] 🆔 Scan ID: 20260115151710_ce5b67d6-60ac-43ac-b2d2-5eb624ff2cf2
+```
+
+### API Endpoints
+
+**File**: `Backend/main.py`
+
+#### 1. Trigger Background Scan
+
+```python
+@app.route('/api/trigger_background_scan', methods=['POST'])
+@jwt_required()
+def trigger_background_scan():
+    data = request.get_json() or {}
+    domain = data.get('domain')
+    
+    task = periodic_subdomain_scan.delay(domain)
+    
+    return jsonify({
+        "status": "success",
+        "message": f"Background scan queued for domain: {domain or 'default from .env'}",
+        "task_id": task.id
+    }), 202
+```
+
+**Usage:**
+```bash
+curl -X POST http://localhost:5000/api/trigger_background_scan \
+  -H "Authorization: Bearer <jwt_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"domain": "example.com"}'
+```
+
+**Response:**
+```json
+{
+  "status": "success",
+  "message": "Background scan queued for domain: example.com",
+  "task_id": "6356dd8d-ff14-4e79-bb2e-4091e1699638"
+}
+```
+
+#### 2. Check Scan Status
+
+```python
+@app.route('/api/background_scan_status/<task_id>', methods=['GET'])
+@jwt_required()
+def background_scan_status(task_id):
+    from celery.result import AsyncResult
+    task = AsyncResult(task_id, app=periodic_subdomain_scan.app)
+    
+    if task.state == 'SUCCESS':
+        response = {
+            'status': 'completed',
+            'result': task.result
+        }
+    # ... other states
+    
+    return jsonify(response)
+```
+
+**Usage:**
+```bash
+curl http://localhost:5000/api/background_scan_status/6356dd8d-ff14-4e79-bb2e-4091e1699638 \
+  -H "Authorization: Bearer <jwt_token>"
+```
+
+**Response:**
+```json
+{
+  "status": "completed",
+  "result": {
+    "status": "completed",
+    "domain": "example.com",
+    "subdomains_found": 5,
+    "subdomains_stored": 5,
+    "scan_id": "20260115151710_ce5b67d6-60ac-43ac-b2d2-5eb624ff2cf2"
+  }
+}
+```
+
+### Docker Configuration
+
+**File**: `docker-compose.yml`
+
+```yaml
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: celery-worker
+    command: celery -A tasks worker --loglevel=info
+    volumes:
+      - ./Backend:/app
+    depends_on:
+      - redis
+      - mongo
+    env_file:
+      - .env
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    restart: unless-stopped
+
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: celery-beat
+    command: celery -A tasks beat --loglevel=info
+    volumes:
+      - ./Backend:/app
+    depends_on:
+      - redis
+      - mongo
+      - celery-worker
+    env_file:
+      - .env
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    restart: unless-stopped
+```
+
+### Environment Configuration
+
+**File**: `.env`
+
+```env
+# Celery & Redis Configuration
+CELERY_BROKER_URL=redis://redis:6379/0
+CELERY_RESULT_BACKEND=redis://redis:6379/0
+TZ=Asia/Kolkata
+
+# Auto Scan Configuration
+AUTO_SCAN_DOMAIN=ds.study.iitm.ac.in
+```
+
+### Monitoring Commands
+
+```bash
+# Check running containers
+docker ps
+
+# View Celery worker logs (real-time)
+docker logs celery-worker -f
+
+# View Celery beat scheduler logs
+docker logs celery-beat -f
+
+# Check Redis connectivity
+docker exec -it redis redis-cli ping
+# Expected output: PONG
+
+# Manually trigger a scan from within container
+docker exec celery-worker python -c "from tasks import periodic_subdomain_scan; periodic_subdomain_scan.delay('example.com')"
+
+# Restart Celery services
+docker-compose restart celery-worker celery-beat
+
+# View last 50 lines of worker logs
+docker logs celery-worker --tail 50
+```
+
+### Task States
+
+| State | Description |
+|-------|-------------|
+| `PENDING` | Task waiting to be executed |
+| `STARTED` | Task is currently running |
+| `SUCCESS` | Task completed successfully |
+| `FAILURE` | Task failed with error |
+| `RETRY` | Task is being retried |
+
+### Benefits
+
+✅ **Non-blocking API** - Returns immediately, scan runs in background  
+✅ **Scheduled Scans** - Automatic periodic scans  
+✅ **Scalability** - Multiple workers can process tasks in parallel  
+✅ **Result Tracking** - Check task status anytime  
+✅ **Persistence** - Results stored in Redis and MongoDB  
+✅ **Clear Logging** - Emoji-based progress indicators  
+✅ **Error Handling** - Detailed error messages with context  
+
+### Troubleshooting
+
+**Issue**: Celery worker not starting
+```bash
+# Check logs
+docker logs celery-worker
+
+# Common issue: Redis not accessible
+docker exec celery-worker ping redis -c 2
+```
+
+**Issue**: Task stuck in PENDING
+```bash
+# Restart workers
+docker-compose restart celery-worker celery-beat
+
+# Check Redis connection
+docker exec -it redis redis-cli
+> PING
+> KEYS *
+```
+
+**Issue**: Scheduled task not running
+```bash
+# Check celery-beat logs
+docker logs celery-beat -f
+
+# Verify schedule in tasks.py
+docker exec celery-beat cat /app/tasks.py | grep beat_schedule
+```
+
+---
+
 ## Setup Guide
 
 ### Prerequisites
@@ -507,7 +828,7 @@ knockpy example.com --json --output results.json
 - **Node.js**: 16+
 - **Docker**: 20.10+ (for containerized deployment)
 - **Redis**: For Celery task queue
-- **PostgreSQL/MongoDB**: For data storage
+- **MongoDB**: For data storage
 
 ---
 

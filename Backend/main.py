@@ -34,6 +34,7 @@ from dotenv import load_dotenv
 from utils.subfinder_runner import run_subfinder_and_enhance_streaming  # Updated import
 load_dotenv()
 from bson.son import SON
+from tasks import periodic_subdomain_scan  # Import Celery task
 
 app = Flask(__name__)
 CORS(app, supports_credentials=True)
@@ -1140,6 +1141,65 @@ def scan_ffuf():
             "results": result["results"]
         }
     })
+
+# Trigger background scan via Celery
+@app.route('/api/trigger_background_scan', methods=['POST'])
+@jwt_required()
+def trigger_background_scan():
+    """
+    Trigger a background subdomain scan using Celery.
+    Request body: { "domain": "example.com" }
+    If no domain provided, uses AUTO_SCAN_DOMAIN from .env
+    """
+    data = request.get_json() or {}
+    domain = data.get('domain')
+    
+    # Queue the task in Celery
+    task = periodic_subdomain_scan.delay(domain)
+    
+    return jsonify({
+        "status": "success",
+        "message": f"Background scan queued for domain: {domain or 'default from .env'}",
+        "task_id": task.id
+    }), 202
+
+# Check background scan status
+@app.route('/api/background_scan_status/<task_id>', methods=['GET'])
+@jwt_required()
+def background_scan_status(task_id):
+    """
+    Check the status of a background scan task.
+    """
+    from celery.result import AsyncResult
+    task = AsyncResult(task_id, app=periodic_subdomain_scan.app)
+    
+    if task.state == 'PENDING':
+        response = {
+            'status': 'pending',
+            'message': 'Task is waiting to be executed'
+        }
+    elif task.state == 'STARTED':
+        response = {
+            'status': 'running',
+            'message': 'Task is currently running'
+        }
+    elif task.state == 'SUCCESS':
+        response = {
+            'status': 'completed',
+            'result': task.result
+        }
+    elif task.state == 'FAILURE':
+        response = {
+            'status': 'failed',
+            'error': str(task.info)
+        }
+    else:
+        response = {
+            'status': task.state,
+            'message': str(task.info)
+        }
+    
+    return jsonify(response)
 
 # if __name__ == "__main__":
 #     app.run(debug=True)

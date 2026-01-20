@@ -380,21 +380,29 @@ You are an expert in offensive security automation conducting recursive penetrat
 **Your task:**
 Suggest 3 specific CLI commands a penetration tester should run next, chosen **strictly from this toolset and avoid numbering the commands give exact command**:
 
-**Available Tools:**
-- nikto -h <url> (web vulnerability scanner)
-- testssl.sh <url> (SSL/TLS security testing)
+**Available Tools (ONLY use these - others will FAIL):**
 - nmap -sV -p <ports> <target> (port/service scanning)
-- curl -I <url> (HTTP header analysis)
-- dig <domain> <record_type> (DNS enumeration)
+- curl -I <url> (HTTP header analysis, redirects, SSL check)
+- dig <domain> <record_type> (DNS enumeration - use ANY, A, MX, TXT, CNAME)
+- whatweb <url> (web technology identification)
 - sqlmap -u "<url>" --batch --risk=1 (SQL injection testing)
 - wpscan --url <url> --enumerate vp,vt,u (WordPress security scan)
-- dirb <url> (directory brute-forcing)
-- whatweb <url> (web technology identification)
-- fierce -dns <domain> (DNS reconnaissance)
+
+**FORBIDDEN Tools (will fail - DO NOT use):**
+- nikto (TLS/SSL support broken)
+- testssl.sh (hexdump dependency missing)
+- dirb (not installed)
+- fierce (not installed)
+- gobuster (not installed)
+
+**Fallback Strategy:**
+- For directory scanning → use curl with common paths like /admin, /login, /api
+- For SSL testing → use curl -I https://domain to verify certificate
+- For subdomain discovery → use dig with different record types
 
 **Rules:**
-1. Use only the tools listed above
-2. Commands must be fully runnable on Linux/Kali without extra installation
+1. **CRITICAL:** Use ONLY tools from "Available Tools" list - forbidden tools will fail
+2. Commands must be fully runnable without extra dependencies
 3. For recursive scans (depth > 0): Focus on **exploiting or investigating** findings from previous outputs
 4. For initial scans (depth 0): Focus on **discovery and enumeration**
 5. Avoid repeating commands already executed
@@ -403,6 +411,9 @@ Suggest 3 specific CLI commands a penetration tester should run next, chosen **s
 8. **CRITICAL:** If previous output shows no vulnerabilities or interesting findings, suggest ZERO commands to terminate scanning
 9. **DEPTH AWARENESS:** At depth {current_depth}/{MAX_SCAN_DEPTH}, be more selective about command suggestions
 10. No numbering or apostrophe before command
+11. **NEVER use: nikto, testssl.sh, dirb, fierce, gobuster** - they will fail
+12. If scanning directories, use: curl -I https://target/admin or curl -I https://target/api
+13. If checking SSL, use: curl -I https://target (not testssl.sh)
 
 **Output format (plain text, no JSON, no markdown):**
 

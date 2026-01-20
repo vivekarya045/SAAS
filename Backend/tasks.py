@@ -35,10 +35,15 @@ def periodic_subdomain_scan(domain=None):
     return run_scan_once(domain, collection)
 
 
+# Scheduled scan configuration - Change timing here
 app.conf.beat_schedule = {
-    'run-auto-scan-daily-at-3-30pm': {
+    'run-auto-scan-daily': {
         'task': 'periodic_subdomain_scan',
-        'schedule': crontab(minute=40, hour=15),
+        'schedule': crontab(minute=0, hour=9),  # 9:00 AM IST - Change as needed
+        # Examples:
+        # Every 6 hours: crontab(minute=0, hour='*/6')
+        # Twice daily: Add another entry with different time
+        # Weekdays only: crontab(minute=0, hour=9, day_of_week='1-5')
     }
 }
 

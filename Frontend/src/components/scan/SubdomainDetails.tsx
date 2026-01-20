@@ -556,19 +556,34 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Technologies</div>
       <div className="modal-grid-value text-primary flex flex-wrap gap-2">
         {(() => {
-          const techs = subdomain.httpx_tech || subdomain.httpx?.httpx_tech;
-          return Array.isArray(techs) && techs.length > 0 ? (
-            techs.map((tech, idx) => (
-              <span
-                key={idx}
-                className="px-3 py-1 bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 rounded-full text-xs"
-              >
-                {tech}
-              </span>
-            ))
-          ) : (
-            <span className="text-gray-400 text-sm">N/A</span>
-          );
+          const seen = new Set<string>();
+          const push = (v?: unknown) => {
+            if (!v) return;
+            if (Array.isArray(v)) return v.forEach(x => { if (typeof x === 'string' && x.trim()) seen.add(x.trim()); });
+            if (typeof v === 'string' && v.trim()) return seen.add(v.trim());
+            if (typeof v === 'object' && v !== null) return Object.keys(v).forEach(k => { if (k && k.trim()) seen.add(k.trim()); });
+          };
+
+          push(subdomain.httpx_tech);
+          push((subdomain as any).technology);
+          push((subdomain as any).technologies);
+          push(subdomain.httpx_webserver || subdomain.httpx?.httpx_webserver);
+          push((subdomain as any).webserver);
+          if ((subdomain as any).httpx && typeof (subdomain as any).httpx === 'object') {
+            push(((subdomain as any).httpx as any).httpx_tech);
+            push(((subdomain as any).httpx as any).httpx_webserver);
+          }
+          if ((subdomain as any).whatweb && typeof (subdomain as any).whatweb === 'object') push((subdomain as any).whatweb.plugins);
+
+          const arr = Array.from(seen);
+          if (arr.length > 0) return arr.map((t, idx) => (
+            <span key={idx} className="px-3 py-1 bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 rounded-full text-xs">{t}</span>
+          ));
+
+          const fallback = subdomain.httpx_webserver || (subdomain as any).webserver || subdomain.https?.[2];
+          if (fallback) return <span className="px-3 py-1 bg-indigo-500/10 text-indigo-200 border border-indigo-500/20 rounded-full text-xs">{fallback}</span>;
+
+          return <span className="text-gray-400 text-sm">N/A</span>;
         })()}
       </div>
     </div>

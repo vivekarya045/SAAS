@@ -341,31 +341,34 @@ export default function ReconDashboard() {
   const portDistribution: Record<string, number> = {};
   
   data.forEach(item => {
-    // Extract technologies
-    if (item.httpx_tech && Array.isArray(item.httpx_tech)) {
-      item.httpx_tech.forEach(tech => {
-        if (tech && tech.trim()) {
-          techDistribution[tech] = (techDistribution[tech] || 0) + 1;
-        }
-      });
-    }
-    
-    if (item.httpx_webserver && typeof item.httpx_webserver === 'string') {
-      if (item.httpx_webserver.trim()) {
-        techDistribution[item.httpx_webserver] = (techDistribution[item.httpx_webserver] || 0) + 1;
+    // Collect techs from many possible fields (httpx_tech, technologies, whatweb, webserver, nested httpx etc.)
+    const collectTech = (t: unknown) => {
+      if (!t) return;
+      if (Array.isArray(t)) {
+        t.forEach(x => { if (typeof x === 'string' && x.trim()) techDistribution[x.trim()] = (techDistribution[x.trim()] || 0) + 1; });
+      } else if (typeof t === 'string' && t.trim()) {
+        techDistribution[t.trim()] = (techDistribution[t.trim()] || 0) + 1;
+      } else if (typeof t === 'object' && t !== null) {
+        // if whatweb.plugins object, use its keys
+        const keys = Object.keys(t as Record<string, any>);
+        keys.forEach(k => { if (k && k.trim()) techDistribution[k.trim()] = (techDistribution[k.trim()] || 0) + 1; });
       }
+    };
+
+    collectTech(item.httpx_tech);
+    collectTech(item.technology);
+    collectTech(item.technologies);
+    collectTech(item.httpx_webserver);
+    collectTech(item.webserver);
+    // nested httpx object
+    if (item.httpx && typeof item.httpx === 'object') {
+      collectTech((item.httpx as any).httpx_tech || (item.httpx as any).tech);
+      collectTech((item.httpx as any).httpx_webserver || (item.httpx as any).webserver);
     }
-    
-    Object.keys(item).forEach(key => {
-      if (key.includes('tech') && key !== 'httpx_tech' && Array.isArray(item[key])) {
-        const techArray = item[key] as unknown[];
-        techArray.forEach((tech: unknown) => {
-          if (tech && typeof tech === 'string' && tech.trim()) {
-            techDistribution[tech] = (techDistribution[tech] || 0) + 1;
-          }
-        });
-      }
-    });
+    // whatweb plugins
+    if ((item as any).whatweb && typeof (item as any).whatweb === 'object') {
+      collectTech((item as any).whatweb.plugins);
+    }
     
     // Extract ports
     if (item.httpx_port) {
@@ -556,8 +559,9 @@ export default function ReconDashboard() {
           <div className="flex bg-slate-700/50 rounded-lg p-1 border border-slate-600">
             <button
               onClick={() => {
+                console.log('📡 Switching to Subfinder scan type');
                 setScanType('subfinder');
-                setAutoDetected(false); // Allow re-detection
+                setAutoDetected(true); // Keep autoDetected true to allow data fetch
               }}
               className={`px-4 py-2 rounded-md transition-all font-medium ${
                 scanType === 'subfinder'
@@ -569,8 +573,9 @@ export default function ReconDashboard() {
             </button>
             <button
               onClick={() => {
+                console.log('🔨 Switching to Knockpy scan type');
                 setScanType('knockpy');
-                setAutoDetected(false); // Allow re-detection
+                setAutoDetected(true); // Keep autoDetected true to allow data fetch
               }}
               className={`px-4 py-2 rounded-md transition-all font-medium ${
                 scanType === 'knockpy'
@@ -886,9 +891,33 @@ export default function ReconDashboard() {
                   
                   const title = item.httpx_title || item.title || 'N/A';
                   
-                  const techs = item.httpx_tech ?
-                    (Array.isArray(item.httpx_tech) ? item.httpx_tech.slice(0, 2).join(', ') : item.httpx_tech) :
-                    (item.technology ? item.technology : 'N/A');
+                  
+                  // Improved tech fallback: check multiple fields
+                  const resolveTechShort = () => {
+                    const seen = new Set<string>();
+                    const add = (v: unknown) => {
+                      if (!v) return;
+                      if (Array.isArray(v)) return v.forEach(x => { if (typeof x === 'string' && x.trim()) seen.add(x.trim()); });
+                      if (typeof v === 'string' && v.trim()) return seen.add(v.trim());
+                      if (typeof v === 'object' && v !== null) return Object.keys(v).forEach(k => { if (k && k.trim()) seen.add(k.trim()); });
+                    };
+
+                    add(item.httpx_tech);
+                    add((item as any).technology);
+                    add((item as any).technologies);
+                    add(item.httpx_webserver);
+                    add((item as any).webserver);
+                    if ((item as any).httpx && typeof (item as any).httpx === 'object') {
+                      add(((item as any).httpx as any).httpx_tech);
+                      add(((item as any).httpx as any).httpx_webserver);
+                    }
+                    if ((item as any).whatweb && typeof (item as any).whatweb === 'object') add((item as any).whatweb.plugins);
+
+                    const arr = Array.from(seen);
+                    if (arr.length === 0) return 'N/A';
+                    return arr.slice(0, 2).join(', ');
+                  };
+                  const techsDisplay = resolveTechShort();
                   
                   const statusCode = item.httpx_status_code || item.status_code || 'N/A';
                   
@@ -925,7 +954,7 @@ export default function ReconDashboard() {
                         {title}
                       </TableCell>
                       <TableCell className="text-slate-300 text-sm truncate">
-                        {techs}
+                        {techsDisplay}
                       </TableCell>
                       <TableCell>
                         {hasTLS ? (

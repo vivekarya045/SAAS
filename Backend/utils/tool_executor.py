@@ -7,6 +7,22 @@ from .automated_tools.curl import run_curl_scan
 from .automated_tools.dig import run_dig_custom
 from .automated_tools.whatweb import run_whatweb_scan
 from .automated_tools.sqlmap import run_sqlmap_scan
+
+# List of actually available tools (exclude broken ones)
+AVAILABLE_TOOLS = [
+    'nmap',      # Works ✓
+    'curl',      # Works ✓ 
+    'dig',       # Works ✓
+    'whatweb',   # Works ✓
+    'sqlmap',    # Works ✓
+    'wpscan'     # Works ✓
+    # NOTE: nikto (SSL issues), testssl.sh (hexdump missing), dirb, fierce not available
+]
+
+def get_available_tools_list():
+    """Return list of working tools for LLM prompts"""
+    return AVAILABLE_TOOLS
+
 # --------------------
 # TOOL-SPECIFIC FUNCTIONS
 # --------------------

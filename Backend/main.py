@@ -275,6 +275,10 @@ def scan_trends():
     ]
 
     results = list(target_collection.aggregate(pipeline))
+    
+    # Debug log to verify correct collection is being used
+    print(f"📊 Scan trends for {scan_type}: Found {len(results)} data points from {target_collection.name}")
+    
     if not results:
         # Try the other collection if no results
         other_collection = collection if scan_type == "subfinder" else collection_subfinder
@@ -763,10 +767,7 @@ def change_password():
         return jsonify({'error': 'New password must be at least 6 characters'}), 400
     
     user.password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-    users_collection.update_one(
-        {'_id': user._id},
-        {'$set': {'password_hash': user.password_hash}}
-    )
+    user.update()  # Use the model's update method instead of direct collection access
     
     return jsonify({'message': 'Password changed successfully'}), 200
 
@@ -863,7 +864,7 @@ def rescan_stream_subfinder_dnsx_httpx1():
         last_sent = time.time()
 
         try:
-            scan = run_subfinder_dnsx_httpx_stream1(domain, collection_subfinder1)
+            scan = run_subfinder_dnsx_httpx_stream(domain, collection_subfinder1)
 
             while True:
                 try:

@@ -695,18 +695,50 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item md:col-span-2">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Technologies</div>
       <div className="modal-grid-value text-primary flex flex-wrap gap-2">
-        {Array.isArray(subdomain.httpx_tech) && subdomain.httpx_tech.length > 0 ? (
-          subdomain.httpx_tech.map((tech, idx) => (
-            <span
-              key={idx}
-              className="px-3 py-1 bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 rounded-full text-xs"
-            >
-              {tech}
-            </span>
-          ))
-        ) : (
-          <span className="text-gray-400 text-sm">N/A</span>
-        )}
+        {
+          (() => {
+            // Gather techs from many possible fields
+            const seen = new Set<string>();
+            const push = (v?: unknown) => {
+              if (!v) return;
+              if (Array.isArray(v)) {
+                v.forEach(x => { if (typeof x === 'string' && x.trim()) seen.add(x.trim()); });
+              } else if (typeof v === 'string' && v.trim()) {
+                seen.add(v.trim());
+              } else if (typeof v === 'object' && v !== null) {
+                Object.keys(v).forEach(k => { if (k && k.trim()) seen.add(k.trim()); });
+              }
+            };
+
+            push(subdomain.httpx_tech);
+            push((subdomain as any).technology);
+            push((subdomain as any).technologies);
+            push(subdomain.httpx_webserver);
+            push((subdomain as any).webserver);
+            if ((subdomain as any).httpx && typeof (subdomain as any).httpx === 'object') {
+              push(((subdomain as any).httpx as any).httpx_tech);
+              push(((subdomain as any).httpx as any).httpx_webserver);
+            }
+            if ((subdomain as any).whatweb && typeof (subdomain as any).whatweb === 'object') {
+              push((subdomain as any).whatweb.plugins);
+            }
+
+            const arr = Array.from(seen).slice(0, 20);
+            if (arr.length > 0) {
+              return arr.map((t, idx) => (
+                <span key={idx} className="px-3 py-1 bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 rounded-full text-xs">{t}</span>
+              ));
+            }
+
+            // Fallback to webserver if no tech array
+            if (subdomain.httpx_webserver || (subdomain as any).webserver) {
+              const server = subdomain.httpx_webserver || (subdomain as any).webserver;
+              return <span className="px-3 py-1 bg-indigo-500/10 text-indigo-200 border border-indigo-500/20 rounded-full text-xs">{server}</span>;
+            }
+
+            return <span className="text-gray-400 text-sm">N/A</span>;
+          })()
+        }
       </div>
     </div>
 
@@ -927,8 +959,8 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
         <span className="text-green-500">*</span>
         <span>Risk Score:</span>
         <span className={`px-2 py-0.5 rounded text-black font-bold text-xs
-          ${subdomain.risk_score >= 8 ? 'bg-red-500' :
-            subdomain.risk_score >= 5 ? 'bg-yellow-400' :
+          ${(subdomain.risk_score ?? 0) >= 8 ? 'bg-red-500' :
+            (subdomain.risk_score ?? 0) >= 5 ? 'bg-yellow-400' :
             'bg-green-400'}`}>
           {subdomain.risk_score ?? "N/A"}
         </span>
@@ -948,7 +980,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
         <div>
           Suggestions:
           <ul className="list-disc list-inside ml-4 mt-1 text-pink-300 space-y-1">
-            {subdomain.risk_suggestions?.length > 0 ? (
+            {Array.isArray(subdomain.risk_suggestions) && subdomain.risk_suggestions.length > 0 ? (
               subdomain.risk_suggestions.map((tip, i) => (
                 <li key={i}>{tip}</li>
               ))
@@ -974,7 +1006,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
         <div>
           Suggested Commands:
           <ul className="flex flex-col gap-2 mt-2">
-  {subdomain.level_1_commands?.length > 0 ? (
+  {Array.isArray(subdomain.level_1_commands) && subdomain.level_1_commands.length > 0 ? (
     subdomain.level_1_commands.map((cmd, i) => (
       <li key={i}>
         <button

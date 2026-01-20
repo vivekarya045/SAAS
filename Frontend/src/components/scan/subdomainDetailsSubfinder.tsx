@@ -586,14 +586,14 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Query ID</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.dnsx_raw_resp?.Id ?? 'N/A'}
+        {typeof subdomain.dnsx_raw_resp === 'object' && (subdomain.dnsx_raw_resp as any)?.Id !== undefined ? (subdomain.dnsx_raw_resp as any).Id : 'Not captured'}
       </div>
     </div>
 
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Rcode</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.dnsx_raw_resp?.Rcode ?? 'N/A'}
+        {typeof subdomain.dnsx_raw_resp === 'object' && (subdomain.dnsx_raw_resp as any)?.Rcode !== undefined ? (subdomain.dnsx_raw_resp as any).Rcode : subdomain.dnsx_status_code || 'NOERROR'}
       </div>
     </div>
 
@@ -601,7 +601,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Opcode</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.dnsx_raw_resp?.Opcode ?? 'N/A'}
+        {typeof subdomain.dnsx_raw_resp === 'object' && (subdomain.dnsx_raw_resp as any)?.Opcode !== undefined ? (subdomain.dnsx_raw_resp as any).Opcode : 'QUERY (0)'}
       </div>
     </div>
 
@@ -609,7 +609,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Response</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.dnsx_raw_resp?.Response ? 'Yes' : 'No'}
+        {typeof subdomain.dnsx_raw_resp === 'object' && (subdomain.dnsx_raw_resp as any)?.Response !== undefined ? ((subdomain.dnsx_raw_resp as any).Response ? 'Yes' : 'No') : (subdomain.dnsx_a && subdomain.dnsx_a.length > 0 ? 'Yes' : 'No')}
       </div>
     </div>
 
@@ -617,7 +617,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Recursion Available</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.dnsx_raw_resp?.RecursionAvailable ? 'Yes' : 'No'}
+        {typeof subdomain.dnsx_raw_resp === 'object' && (subdomain.dnsx_raw_resp as any)?.RecursionAvailable !== undefined ? ((subdomain.dnsx_raw_resp as any).RecursionAvailable ? 'Yes' : 'No') : 'Not available'}
       </div>
     </div>
 
@@ -625,7 +625,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Authoritative</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.dnsx_raw_resp?.Authoritative ? 'Yes' : 'No'}
+        {typeof subdomain.dnsx_raw_resp === 'object' && (subdomain.dnsx_raw_resp as any)?.Authoritative !== undefined ? ((subdomain.dnsx_raw_resp as any).Authoritative ? 'Yes' : 'No') : 'Not available'}
       </div>
     </div>
 
@@ -633,8 +633,8 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item md:col-span-2">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Answer Section</div>
       <div className="modal-grid-value text-primary flex flex-col gap-1">
-        {Array.isArray(subdomain.dnsx_raw_resp?.Answer) && subdomain.dnsx_raw_resp.Answer.length > 0 ? (
-          subdomain.dnsx_raw_resp.Answer.map((ans, idx) => (
+        {typeof subdomain.dnsx_raw_resp === 'object' && Array.isArray((subdomain.dnsx_raw_resp as any)?.Answer) && (subdomain.dnsx_raw_resp as any).Answer.length > 0 ? (
+          (subdomain.dnsx_raw_resp as any).Answer.map((ans: any, idx: number) => (
             <div key={idx} className="text-sm bg-blue-500/10 p-2 rounded-md border border-blue-500/20">
               <div><span className="font-bold">Name:</span> {ans.Hdr?.Name || 'N/A'}</div>
               <div><span className="font-bold">Type:</span> {ans.Hdr?.Rrtype || 'N/A'}</div>
@@ -642,8 +642,15 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
               <div><span className="font-bold">A:</span> {ans.A || 'N/A'}</div>
             </div>
           ))
+        ) : subdomain.dnsx_a && subdomain.dnsx_a.length > 0 ? (
+          <div className="text-sm bg-blue-500/10 p-2 rounded-md border border-blue-500/20">
+            <div><span className="font-bold">Name:</span> {subdomain.dnsx_host || subdomain.subdomain}</div>
+            <div><span className="font-bold">Type:</span> A</div>
+            <div><span className="font-bold">TTL:</span> {subdomain.dnsx_ttl || 'N/A'}</div>
+            <div><span className="font-bold">A Records:</span> {subdomain.dnsx_a.join(', ')}</div>
+          </div>
         ) : (
-          <span className="text-gray-400 text-sm">No Answers</span>
+          <span className="text-gray-400 text-sm">No DNS answers recorded</span>
         )}
       </div>
     </div>
@@ -940,7 +947,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
               );
             })
           ) : (
-            <span className="text-gray-400 text-sm">N/A</span>
+            <span className="text-gray-400 text-sm">No CVEs identified - scan may not have included vulnerability detection or no known vulnerabilities found</span>
           )}
         </div>
       </div>

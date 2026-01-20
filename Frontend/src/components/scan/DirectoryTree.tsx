@@ -71,7 +71,7 @@ const FFUFResultSection: React.FC<FFUFResultSectionProps> = ({
                 );
               })
             ) : (
-              <span className="text-gray-400 text-sm">N/A</span>
+              <span className="text-gray-400 text-sm">No directories scanned yet - run Directory Bruteforce to discover hidden paths</span>
             )}
           </div>
         </div>

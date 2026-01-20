@@ -422,21 +422,21 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Expiry Date</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Clock className="text-primary-50" size={16} />
-                    <span>{subdomain.cert?.[1] || subdomain.cert_details?.valid_to || subdomain.httpx?.httpx_tls_not_after || 'N/A'}</span>
+                    <span>{subdomain.httpx_tls_not_after || subdomain.httpx?.httpx_tls_not_after || subdomain.cert?.[1] || subdomain.cert_details?.valid_to || 'N/A'}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Subject</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Globe className="text-primary-50" size={16} />
-                    <span>{subdomain.cert_details?.subject_common_name || subdomain.httpx?.httpx_tls_subject_cn || 'N/A'}</span>
+                    <span>{subdomain.httpx_tls_subject_cn || subdomain.httpx?.httpx_tls_subject_cn || subdomain.cert_details?.subject_common_name || subdomain.cert?.[2] || 'N/A'}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Issuer</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Shield className="text-primary-50" size={16} />
-                    <span>{subdomain.cert_details?.issuer_common_name || subdomain.httpx?.httpx_tls_issuer_cn || 'N/A'}</span>
+                    <span>{subdomain.httpx_tls_issuer_cn || subdomain.httpx?.httpx_tls_issuer_cn || subdomain.cert_details?.issuer_common_name || 'N/A'}</span>
                   </div>
                 </div>
               </div>
@@ -451,21 +451,21 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Serial Number</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Circle className="text-primary-50" size={16} />
-                    <span className="font-mono">{subdomain.cert_details?.serial_number || 'N/A'}</span>
+                    <span className="font-mono">{subdomain.cert_details?.serial_number || (subdomain.cert_details?.full_raw as any)?.serialNumber || 'N/A'}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Valid From</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Clock className="text-primary-50" size={16} />
-                    <span>{subdomain.cert_details?.valid_from || subdomain.httpx?.httpx_tls_not_before || 'N/A'}</span>
+                    <span>{subdomain.httpx_tls_not_before || subdomain.httpx?.httpx_tls_not_before || subdomain.cert_details?.valid_from || 'N/A'}</span>
                   </div>
                 </div>
                 <div className="modal-grid-item">
                   <div className="modal-grid-label text-[#BF40BF] text-lg font-mono" >Valid To</div>
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     <Clock className="text-primary-50" size={16} />
-                    <span>{subdomain.cert_details?.valid_to || subdomain.httpx?.httpx_tls_not_after || 'N/A'}</span>
+                    <span>{subdomain.httpx_tls_not_after || subdomain.httpx?.httpx_tls_not_after || subdomain.cert_details?.valid_to || 'N/A'}</span>
                   </div>
                 </div>
               </div>
@@ -714,7 +714,10 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
   <div className="modal-section-content">
     <div className="bg-black p-4 rounded-md text-gray-200 font-mono text-sm space-y-4 border border-gray-700 shadow-lg">
       {!subdomain.zap_alerts || subdomain.zap_alerts.length === 0 ? (
-        <span className="text-gray-500 italic">No security alerts detected</span>
+        <div className="text-center py-4">
+          <span className="text-gray-500 italic">No security alerts detected</span>
+          <p className="text-xs text-gray-600 mt-2">ZAP scan not run or no vulnerabilities found</p>
+        </div>
       ) : (
         subdomain.zap_alerts.map((alert, idx) => {
           const isExpanded = expandedAlerts[idx] || false;
@@ -843,13 +846,15 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
       {/* Domain Scanned */}
       <div className="modal-grid-item">
         <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Domain</div>
-        <div className="modal-grid-value text-primary">{subdomain.domain || '—'}</div>
+        <div className="modal-grid-value text-primary">{subdomain.domain || subdomain.name || (subdomain as any).subdomain || '—'}</div>
       </div>
 
-      {/* Time Recorded */}
+      {/* Time Recorded - use dnsx timestamp if mxtoolbox not available */}
       <div className="modal-grid-item">
         <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Scan Time</div>
-        <div className="modal-grid-value text-primary">{subdomain.mxtoolbox?.TimeRecorded || '—'}</div>
+        <div className="modal-grid-value text-primary">
+          {subdomain.mxtoolbox?.TimeRecorded || (subdomain as any).dnsx_timestamp || subdomain.lastSeen || '—'}
+        </div>
       </div>
 
       {/* Time To Complete */}
@@ -858,10 +863,14 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
         <div className="modal-grid-value text-primary">{subdomain.mxtoolbox?.TimeToComplete ? subdomain.mxtoolbox.TimeToComplete + "s" : '—'}</div>
       </div>
 
-      {/* Reporting Name Server */}
+      {/* Reporting Name Server - use dnsx resolver if available */}
       <div className="modal-grid-item">
         <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Reporting NS</div>
-        <div className="modal-grid-value text-primary">{subdomain.mxtoolbox?.ReportingNameServer || '—'}</div>
+        <div className="modal-grid-value text-primary">
+          {subdomain.mxtoolbox?.ReportingNameServer || 
+           ((subdomain as any).dnsx_resolver && Array.isArray((subdomain as any).dnsx_resolver) ? 
+            (subdomain as any).dnsx_resolver[0] : '—')}
+        </div>
       </div>
 
       {/* Failures */}
@@ -924,6 +933,14 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
           <div><span className="font-bold text-purple-400">IPv6:</span> <span className="text-teal-300">{info.IsIPv6}</span></div>
         </div>
       ))
+    ) : (subdomain as any).dnsx_host || (subdomain as any).dnsx_a ? (
+      <div className="rounded-md border border-gray-700 bg-black p-4 text-sm font-mono text-gray-200 shadow-lg space-y-1">
+        <div><span className="font-bold text-purple-400">Host:</span> <span className="text-teal-300">{(subdomain as any).dnsx_host || '—'}</span></div>
+        <div><span className="font-bold text-purple-400">A Records:</span> <span className="text-teal-300">{Array.isArray((subdomain as any).dnsx_a) ? (subdomain as any).dnsx_a.join(', ') : '—'}</span></div>
+        <div><span className="font-bold text-purple-400">TTL:</span> <span className="text-teal-300">{(subdomain as any).dnsx_ttl || '—'}</span></div>
+        <div><span className="font-bold text-purple-400">Status Code:</span> <span className="text-teal-300">{(subdomain as any).dnsx_status_code || '—'}</span></div>
+        <div><span className="font-bold text-purple-400">Timestamp:</span> <span className="text-teal-300">{(subdomain as any).dnsx_timestamp || '—'}</span></div>
+      </div>
     ) : (
       <span className="text-muted-foreground">—</span>
     )}

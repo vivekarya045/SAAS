@@ -24,7 +24,7 @@ services:
       dockerfile: Dockerfile.frontend
     container_name: react-frontend
     ports:
-      - "3000:3000"
+      - "5173:5173"
     depends_on:
       - backend
     restart: unless-stopped
@@ -80,6 +80,14 @@ services:
     environment:
       - MONGO_URI=mongodb://mongo:27017/
       - CELERY_BROKER_URL=redis://redis:6379/0
+    restart: unless-stopped
+
+  zap:
+    image: ghcr.io/zaproxy/zaproxy:stable
+    container_name: zap
+    ports:
+      - "8080:8080"
+    command: zap.sh -daemon -host 0.0.0.0 -port 8080 -config api.addrs.addr.name=.* -config api.addrs.addr.regex=true -config api.key=dvigc843ovpnr2ff4t7444vsku
     restart: unless-stopped
 
 volumes:

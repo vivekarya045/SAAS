@@ -60,43 +60,107 @@ def run_ffuf_scan(subdomain, wordlist_path):
     
     # Add scheme if missing
     if not subdomain.startswith("http://") and not subdomain.startswith("https://"):
-        subdomain = "http://" + subdomain
+        subdomain = "https://" + subdomain
 
     target_url = subdomain.rstrip("/") + "/FUZZ"
+    
+    # Create temporary file for JSON output
+    import tempfile
+    import json
+    
+    with tempfile.NamedTemporaryFile(mode='w+', suffix='.json', delete=False) as tmp_file:
+        json_output_path = tmp_file.name
+    
     cmd = [
         ffuf_path,
         "-w", wordlist_path,
         "-u", target_url,
         "-mc", "200,300-399,403",
-        "-t", "200",
+        "-t", "50",
         "-ac",
-        "-of", "simple"
+        "-o", json_output_path,
+        "-of", "json"
     ]
 
     try:
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
-        raw_output = result.stdout
+        result = subprocess.run(
+            cmd, 
+            stdout=subprocess.PIPE, 
+            stderr=subprocess.PIPE, 
+            text=True, 
+            timeout=300
+        )
+        
+        # Read JSON output from file
+        if os.path.exists(json_output_path):
+            try:
+                with open(json_output_path, 'r') as f:
+                    data = json.load(f)
+                
+                results = data.get('results', [])
+                formatted_results = []
+                
+                for item in results:
+                    formatted_results.append({
+                        'url': item.get('url', ''),
+                        'status': item.get('status', 0),
+                        'length': item.get('length', 0),
+                        'words': item.get('words', 0),
+                        'lines': item.get('lines', 0)
+                    })
+                
+                return {
+                    "success": True,
+                    "url": subdomain,
+                    "match_count": len(formatted_results),
+                    "results": formatted_results
+                }
+                
+            except json.JSONDecodeError as je:
+                print(f"❌ ffuf JSON parse error: {str(je)}")
+                return {
+                    "success": False,
+                    "error": f"JSON parse error: {str(je)}",
+                    "url": subdomain,
+                    "results": []
+                }
+            finally:
+                # Clean up temp file
+                try:
+                    os.unlink(json_output_path)
+                except:
+                    pass
+        else:
+            return {
+                "success": False,
+                "error": "ffuf did not create output file",
+                "url": subdomain,
+                "results": []
+            }
 
-        ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
-        cleaned_output = ansi_escape.sub('', raw_output)
-
-        lines = [
-            line for line in cleaned_output.splitlines()
-            if line.strip() and not line.strip().startswith(":: Progress")
-        ]
-
+    except subprocess.TimeoutExpired:
+        try:
+            os.unlink(json_output_path)
+        except:
+            pass
         return {
-            "success": True,
+            "success": False,
+            "error": "ffuf timeout after 5 minutes",
             "url": subdomain,
-            "results": lines
+            "results": []
         }
-
     except subprocess.CalledProcessError as e:
+        try:
+            os.unlink(json_output_path)
+        except:
+            pass
         return {
             "success": False,
             "error": "FFUF scan failed.",
             "stderr": e.stderr,
-            "stdout": e.stdout
+            "stdout": e.stdout,
+            "url": subdomain,
+            "results": []
         }
     except FileNotFoundError:
         return {

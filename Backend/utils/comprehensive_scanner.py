@@ -647,9 +647,9 @@ class ComprehensiveScanner:
                 
                 # Store executed commands (both generic and tree-shaped for frontend compatibility)
                 result_doc['executed_commands'] = executed_commands
-                # Frontend TreeCommandViewer expects `level_1_executed_commands` for display
-                if executed_commands and not result_doc.get('level_1_executed_commands'):
-                    result_doc['level_1_executed_commands'] = executed_commands
+                # Store initial commands (nmap, ffuf) as level_0 so they don't conflict with recursive Level 1
+                if executed_commands:
+                    result_doc['level_0_executed_commands'] = executed_commands
                 
                 # LLM Risk Scoring
                 if LLM_AVAILABLE:

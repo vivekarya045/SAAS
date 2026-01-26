@@ -1,17 +1,35 @@
-import React from "react";
+import React, { useState } from "react";
 
 interface FFUFResultSectionProps {
-  ffufResults: string[];
+  ffufResults: any[]; // Can be strings or objects
   baseUrl: string; // e.g., "https://sub.example.com"
 }
 
-// Parse the FFUF result strings into structured format
-const parseFFUF = (lines: string[]) => {
-  return lines.map((line) => {
-    const [pathPart, statusPart] = line.split(" [Status: ");
-    const status = statusPart?.replace("]", "") || "";
-    const parts = pathPart.split("/").filter(Boolean);
-    return { fullPath: pathPart, parts, status };
+// Parse the FFUF result - handle both string format and object format
+const parseFFUF = (results: any[]) => {
+  if (!Array.isArray(results)) return [];
+  
+  return results.map((item) => {
+    // Handle object format (new JSON output from ffuf)
+    if (typeof item === 'object' && item !== null) {
+      const url = item.url || item.path || '';
+      const status = item.status || item.status_code || '';
+      const pathMatch = url.match(/\/([^?#]+)/);
+      const path = pathMatch ? pathMatch[0] : url;
+      const parts = path.split("/").filter(Boolean);
+      return { fullPath: path, parts, status: String(status) };
+    }
+    
+    // Handle string format (old format)
+    if (typeof item === 'string') {
+      const [pathPart, statusPart] = item.split(" [Status: ");
+      const status = statusPart?.replace("]", "") || "";
+      const parts = pathPart.split("/").filter(Boolean);
+      return { fullPath: pathPart, parts, status };
+    }
+    
+    // Fallback for unexpected formats
+    return { fullPath: String(item), parts: [], status: '' };
   });
 };
 
@@ -20,6 +38,11 @@ const FFUFResultSection: React.FC<FFUFResultSectionProps> = ({
   baseUrl,
 }) => {
   const cleanedBaseUrl = baseUrl.replace(/\/$/, ""); // ensure no trailing slash
+  const [showAll, setShowAll] = useState(false);
+  
+  const INITIAL_DISPLAY_COUNT = 10;
+  const hasMore = Array.isArray(ffufResults) && ffufResults.length > INITIAL_DISPLAY_COUNT;
+  const displayResults = showAll ? ffufResults : (ffufResults || []).slice(0, INITIAL_DISPLAY_COUNT);
 
   return (
     <div className="modal-section">
@@ -35,7 +58,8 @@ const FFUFResultSection: React.FC<FFUFResultSectionProps> = ({
           </div>
           <div className="modal-grid-value text-primary flex flex-col gap-1 mt-2">
             {Array.isArray(ffufResults) && ffufResults.length > 0 ? (
-              parseFFUF(ffufResults).map(({ fullPath, parts, status }, idx) => {
+              <>
+                {parseFFUF(displayResults).map(({ fullPath, parts, status }, idx) => {
                 const isFolder = fullPath.endsWith("/");
                 const depth = parts.length - 1;
 
@@ -69,7 +93,19 @@ const FFUFResultSection: React.FC<FFUFResultSectionProps> = ({
                     </a>
                   </div>
                 );
-              })
+              })}
+              {hasMore && (
+                <button
+                  onClick={() => setShowAll(!showAll)}
+                  className="mt-3 px-4 py-2 bg-blue-500/20 hover:bg-blue-500/30 border border-blue-500/40 rounded-lg text-blue-300 text-sm font-medium transition-colors"
+                >
+                  {showAll 
+                    ? `▲ Show Less (hiding ${ffufResults.length - INITIAL_DISPLAY_COUNT} results)` 
+                    : `▼ Show All (${ffufResults.length - INITIAL_DISPLAY_COUNT} more results)`
+                  }
+                </button>
+              )}
+              </>
             ) : (
               <span className="text-gray-400 text-sm">No directories scanned yet - run Directory Bruteforce to discover hidden paths</span>
             )}

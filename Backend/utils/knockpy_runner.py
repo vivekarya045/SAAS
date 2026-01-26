@@ -226,13 +226,36 @@ def run_dnsx(subdomain):
             timeout=10
         )
         
-        if result.returncode == 0 and result.stdout.strip():
-            try:
-                return json.loads(result.stdout.strip())
-            except json.JSONDecodeError:
-                return {"error": "Invalid JSON from DNSx"}
-        else:
+        if result.returncode != 0 or not result.stdout.strip():
             return {"error": "DNSx failed or no result"}
+
+        records = []
+        for line in result.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+
+        if not records:
+            return {"error": "DNSx returned empty or invalid NDJSON"}
+
+        merged: dict[str, object] = {"a": [], "host": None}
+        for rec in records:
+            if isinstance(rec, dict):
+                if rec.get("a"):
+                    if isinstance(rec["a"], list):
+                        merged["a"].extend(rec["a"])
+                    else:
+                        merged["a"].append(rec["a"])
+                if rec.get("host") and not merged.get("host"):
+                    merged["host"] = rec.get("host")
+
+        merged["a"] = list({str(x) for x in merged.get("a", []) if x})  # unique, stringified
+
+        return merged
     except subprocess.TimeoutExpired:
         return {"error": "DNSx timeout"}
     except Exception as e:
@@ -251,8 +274,8 @@ def run_httpx(subdomain):
             return {"error": "HTTPx not found"}
         
         result = subprocess.run(
-            [httpx, "-silent", "-json", "-tls-probe"],
-            input=subdomain.encode(),
+            [httpx, "-silent", "-json", "-tls-probe", "-title", "-status-code", "-tech-detect"],
+            input=f"{subdomain}\n".encode(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=False,
@@ -260,14 +283,37 @@ def run_httpx(subdomain):
             timeout=30
         )
         
-        if result.returncode == 0 and result.stdout.strip():
-            try:
-                decoded = result.stdout.decode(errors='ignore').strip()
-                return json.loads(decoded)
-            except json.JSONDecodeError:
-                return {"error": "Invalid JSON from HTTPx"}
-        else:
+        if result.returncode != 0 or not result.stdout:
             return {"error": "HTTPx failed or no result"}
+
+        decoded = result.stdout.decode(errors='ignore').strip()
+        if not decoded:
+            return {"error": "HTTPx returned empty output"}
+
+        records = []
+        for line in decoded.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+
+        if not records:
+            return {"error": "Invalid NDJSON from HTTPx"}
+
+        rec0 = records[0] if isinstance(records[0], dict) else {}
+
+        return {
+            "status_code": rec0.get("status_code"),
+            "title": rec0.get("title"),
+            "url": rec0.get("url"),
+            "tech": rec0.get("tech") or rec0.get("technologies"),
+            "webserver": rec0.get("webserver"),
+            "tls": rec0.get("tls"),
+            "raw": rec0
+        }
     except subprocess.TimeoutExpired:
         return {"error": "HTTPx timeout"}
     except Exception as e:
@@ -362,11 +408,147 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
     yield log(f"Starting Knockpy scan on: {domain} [scan_id: {scan_id}]", level="info")
     print(f"🚀 Starting Knockpy scan on: {domain} [scan_id: {scan_id}]")
 
-    try:
-        results = KNOCKPY(domain, recon=True, bruteforce=True)
-    except Exception as e:
-        yield log(f"❌ Knockpy failed: {str(e)}", level="error")
-        print(f"❌ Knockpy failed: {str(e)}")
+    # Run Knockpy with retry logic for rate-limited external APIs
+    # Knockpy with bruteforce=False only returns the base domain, not subdomains
+    # So we NEED bruteforce=True to find subdomains, but that hits rate limits
+    # Solution: Implement retry with exponential backoff
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError
+    
+    results = None
+    max_retries = 3
+    retry_count = 0
+    base_wait = 5  # Start with 5s backoff
+    
+    while retry_count < max_retries and results is None:
+        if retry_count > 0:
+            wait_time = base_wait * (2 ** (retry_count - 1))  # Exponential backoff: 5s, 10s, 20s
+            msg = f"🔄 Retry {retry_count}/{max_retries-1}: Waiting {wait_time}s before retry..."
+            print(msg)
+            yield log(msg, level="info")
+            time.sleep(wait_time)
+        
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            # Enable bruteforce=True to find subdomains, but with timeout to avoid hanging
+            # Use dns=8.8.8.8 to ensure we're using public DNS (not local which might have access issues)
+            future = executor.submit(
+                KNOCKPY, 
+                domain,
+                bruteforce=True,        # NEED this to find subdomains
+                recon=False,            # Don't do full external recon (AlienVault, etc.)
+                silent=True,            # Minimize logging
+                threads=20,             # Parallel DNS lookups
+                timeout=10,             # Individual query timeout
+                dns='8.8.8.8'           # Use Google DNS explicitly
+            )
+            start_wait = time.time()
+            last_heartbeat = start_wait
+            max_wait = 120  # 2 minutes per attempt
+
+            # Heartbeat while Knockpy runs
+            while not future.done():
+                elapsed = time.time() - start_wait
+                if elapsed > max_wait:
+                    future.cancel()
+                    msg = f"⏱️ Knockpy attempt {retry_count+1} exceeded {max_wait}s; retrying..."
+                    yield log(msg, level="warn")
+                    print(msg)
+                    results = None
+                    break
+                
+                # Only log heartbeat every 15s
+                now = time.time()
+                if now - last_heartbeat > 15:
+                    yield log(f"⏳ Knockpy running... ({int(elapsed)}s elapsed)", level="info")
+                    last_heartbeat = now
+                
+                time.sleep(2)
+
+            # Try to get results if future completed
+            if future.done() and results is None:
+                try:
+                    results = future.result()
+                except TimeoutError:
+                    msg = f"⏱️ Knockpy attempt {retry_count+1} timed out; retrying..."
+                    yield log(msg, level="warn")
+                    print(msg)
+                    results = None
+                except Exception as e:
+                    # Check if it's a rate-limit error
+                    err_str = str(e).lower()
+                    if '429' in err_str or 'too many requests' in err_str or '503' in err_str:
+                        msg = f"⚠️ Rate-limited (attempt {retry_count+1}); will retry with backoff..."
+                        yield log(msg, level="warn")
+                        print(msg)
+                        results = None
+                    else:
+                        msg = f"❌ Knockpy error: {str(e)[:150]}"
+                        yield log(msg, level="warn")
+                        print(msg)
+                        results = None
+        
+        retry_count += 1
+
+    # If still no results, try fallback DNS enumeration
+    if not results or (isinstance(results, dict) and results.get('domain') == domain and len([k for k in results.keys() if results.get(k)]) == 1):
+        msg = "📍 Knockpy found no subdomains; using fallback DNS enumeration on common subdomains..."
+        yield log(msg, level="info")
+        print(msg)
+        
+        # Use basic DNS lookups for common subdomains
+        try:
+            common_subs = ['www', 'mail', 'ftp', 'localhost', 'webmail', 'smtp', 'admin', 'api', 'staging', 'dev', 'test']
+            subdomain_results = []
+            for sub in common_subs:
+                test_domain = f"{sub}.{domain}"
+                try:
+                    import socket
+                    ip = socket.gethostbyname(test_domain)
+                    subdomain_results.append({"domain": test_domain, "ip": [ip]})
+                    yield log(f"✅ Found via fallback: {test_domain} -> {ip}", level="info")
+                except socket.gaierror:
+                    pass  # Domain doesn't resolve
+                except Exception:
+                    pass
+            
+            if subdomain_results:
+                msg = f"📍 Fallback DNS found {len(subdomain_results)} subdomains"
+                yield log(msg, level="info")
+                print(msg)
+                results = subdomain_results
+            else:
+                # At least return the base domain
+                msg = f"⚠️ No subdomains found; returning base domain only"
+                yield log(msg, level="warn")
+                print(msg)
+                results = [{"domain": domain, "ip": []}]
+        except Exception as fallback_err:
+            msg = f"❌ Fallback DNS also failed: {str(fallback_err)[:100]}"
+            yield log(msg, level="error")
+            print(msg)
+            # Return base domain as last resort
+            results = [{"domain": domain}]
+
+    # Normalize results to always be a list
+    if isinstance(results, dict):
+        # Knockpy returns a single dict for the base domain when bruteforce=False
+        # Convert to list format for consistency
+        results = [results]
+    elif not isinstance(results, (list, tuple)):
+        try:
+            results = list(results)
+        except Exception:
+            msg = "⚠️ Results not iterable; using base domain only"
+            yield log(msg, level="error")
+            print(msg)
+            results = [{"domain": domain}]
+    
+    # Filter out empty results
+    results = [r for r in results if r and r.get("domain")]
+    
+    if not results:
+        msg = "⚠️ No usable results after all attempts"
+        yield log(msg, level="warn")
+        print(msg)
         return
 
     yield log(f"✅ Knockpy completed. {len(results)} subdomains found.", level="info")
@@ -381,6 +563,39 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
         yield log(err_msg, level="error")
         print(err_msg)
         return
+
+    # ✅ First: Save raw Knockpy results immediately (don't wait for enrichment)
+    # This ensures we have the base data even if enrichment fails
+    msg = f"💾 Saving raw Knockpy results to MongoDB ({len(results)} subdomains)..."
+    print(msg)
+    yield log(msg, level="info")
+    
+    saved_count = 0
+    for idx, entry in enumerate(results):
+        try:
+            subdomain = entry.get("domain")
+            if not subdomain:
+                continue
+            
+            # Ensure subdomain field for frontend compatibility
+            if not entry.get("subdomain"):
+                entry["subdomain"] = subdomain
+            
+            # Add scan metadata
+            entry["scan_id"] = scan_id
+            entry["scanned_at"] = datetime.datetime.now(IST).isoformat()
+            
+            # Store in MongoDB
+            res = collection.update_one({"domain": subdomain}, {"$set": entry}, upsert=True)
+            if res.acknowledged:
+                saved_count += 1
+        except Exception as e:
+            yield log(f"⚠️ Failed to save {entry.get('domain', 'unknown')}: {str(e)[:100]}", level="warn")
+            continue
+    
+    msg = f"✅ Saved {saved_count}/{len(results)} subdomains to MongoDB"
+    print(msg)
+    yield log(msg, level="info")
 
     # ✅ Setup ZAP once (optional integration - gracefully skip if unavailable)
     import os
@@ -418,10 +633,16 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
         print("⚠️  ZAP_ENABLED=false in .env - skipping vulnerability scanning")
         yield log(f"⚠️  ZAP is disabled in .env - skipping active vulnerability scanning", level="warn")
 
+    # ✅ SECOND: Enrich results with DNSx/HTTPx (background task, doesn't block initial save)
+    msg = f"🔄 Starting enrichment of {len(results)} subdomains with DNSx/HTTPx/SSL..."
+    print(msg)
+    yield log(msg, level="info")
+    
+    enriched_count = 0
     for idx, entry in enumerate(results):
         try:
             subdomain = entry.get("domain")
-            message = f"[{idx+1}/{len(results)}] ▶️ Processing: {subdomain}"
+            message = f"[{idx+1}/{len(results)}] ▶️ Enriching: {subdomain}"
             print(message)
             yield log(message, level="info")
             
@@ -488,10 +709,11 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
             entry["scan_id"] = scan_id
             entry["scanned_at"] = datetime.datetime.now(IST).isoformat()
             
-            # Store in MongoDB
+            # Store in MongoDB with enriched data
             try:
                 res = collection.update_one({"domain": subdomain}, {"$set": entry}, upsert=True)
                 if res.acknowledged:
+                    enriched_count += 1
                     mongo_msg = f"✅ MongoDB Updated: {subdomain}"
                     print(f"   {mongo_msg}")
                     yield log(mongo_msg, level="success")
@@ -514,5 +736,6 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
             yield log(error_msg, level="error")
             # Continue instead of crashing
 
-    print("🏁 Scan & enrichment complete.")
-    yield log("🏁 Scan & enrichment complete.", level="success")
+    msg = f"✅ Enrichment complete: {enriched_count}/{len(results)} subdomains enriched"
+    print("🏁 " + msg)
+    yield log("🏁 " + msg, level="success")

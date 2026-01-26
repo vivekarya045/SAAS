@@ -73,7 +73,8 @@
   }
 
  .modal-overlay {
-    @apply fixed inset-0 bg-black/80 backdrop-blur-sm z-50;
+    @apply fixed inset-0 bg-black/80 backdrop-blur-sm;
+    z-index: 9999;
     animation: fadeIn 0.2s ease-out;
   }
 
@@ -90,11 +91,21 @@
   animation: popIn 0.3s ease-out;
 } */
  .modal-panel {
-  @apply fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1200px] max-w-[95vw]
-  /* bg-[#101d3a] border border-blue-600 rounded-xl  */
-  bg-[#0f172a] border border-[#3b82f6]/30 rounded-2xl shadow-lg shadow-blue-500/10
-
-  backdrop-blur-lg z-50 max-h-[90vh] flex flex-col;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 1200px;
+  max-width: 95vw;
+  background-color: #0f172a;
+  border: 2px solid rgba(59, 130, 246, 0.5);
+  border-radius: 1rem;
+  box-shadow: 0 10px 15px -3px rgba(59, 130, 246, 0.2);
+  z-index: 10000;
+  backdrop-filter: blur(16px);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
   animation: popIn 0.3s ease-out;
 }
 

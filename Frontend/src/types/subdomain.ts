@@ -148,7 +148,7 @@ export interface Subdomain {
   httpx_tls_issuer_org?: string[];
   httpx_tls_not_before?: string;
   httpx_tls_not_after?: string;
-  httpx_tls_tls_version?: string;
+  httpx_tls_version?: string;
   httpx_tls_cipher?: string;
   httpx_tls_wildcard_certificate?: boolean;
   httpx_tls_fingerprint_hash?: {
@@ -170,7 +170,7 @@ export interface Subdomain {
     httpx_tls_issuer_org?: string[];
     httpx_tls_not_before?: string;
     httpx_tls_not_after?: string;
-    httpx_tls_tls_version?: string;
+    httpx_tls_version?: string;
     httpx_tls_cipher?: string;
     httpx_tls_wildcard_certificate?: boolean;
     httpx_tls_fingerprint_hash?: {
@@ -285,7 +285,7 @@ export interface SubdomainSubfinder {
   httpx_tls_issuer_org?: string[];
   httpx_tls_not_before?: string;
   httpx_tls_not_after?: string;
-  httpx_tls_tls_version?: string;
+  httpx_tls_version?: string;
   httpx_tls_cipher?: string;
   httpx_tls_wildcard_certificate?: boolean;
   httpx_tls_fingerprint_hash?: {
@@ -334,6 +334,8 @@ export interface SubdomainSubfinder {
     severity: string;
     desc: string;
   }>;
+  // CVEs extracted from Nuclei or other scanners (simple list of IDs)
+  cves?: string[];
   
   // Risk scoring
   risk_score?: number;
@@ -341,6 +343,7 @@ export interface SubdomainSubfinder {
   risk_suggestions?: string[];
   
   // Command suggestions
+  suggested_commands?: string[];
   level_1_commands?: string[];
   explanation?: string;
   

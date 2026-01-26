@@ -10,6 +10,18 @@ RUN apt update && apt install -y \
     dnsutils iputils-ping nmap \
     && rm -rf /var/lib/apt/lists/*
 
+# Install ffuf (fast web fuzzer)
+RUN set -eux; \
+    # Try downloading the ffuf prebuilt Linux binary (fall back silently if unavailable)
+    curl -fsSL "https://github.com/ffuf/ffuf/releases/latest/download/ffuf_linux_amd64.tar.gz" -o /tmp/ffuf.tar.gz || true; \
+    if [ -f /tmp/ffuf.tar.gz ]; then \
+        tar -xzf /tmp/ffuf.tar.gz -C /tmp; \
+        if [ -f /tmp/ffuf ]; then mv /tmp/ffuf /usr/local/bin/ffuf && chmod +x /usr/local/bin/ffuf; fi; \
+        rm -f /tmp/ffuf.tar.gz; \
+    else \
+        echo "ffuf download failed; will rely on init_tools.py to install"; \
+    fi
+
 # Install Nikto manually from GitHub
 RUN git clone --depth 1 https://github.com/sullo/nikto /opt/nikto \
     && ln -sf /opt/nikto/program/nikto.pl /usr/local/bin/nikto \
@@ -42,19 +54,14 @@ RUN pip uninstall -y bson
 
 RUN pip install --no-cache-dir --default-timeout=1000 -r requirements.txt || pip install --no-cache-dir --default-timeout=1000 -r requirements.txt
 
-# ✅ Automatically download ProjectDiscovery tools (DNSx, HTTPx, Nuclei)
-RUN mkdir -p /app/tools
-RUN chmod +x /app/download_tools.sh && /app/download_tools.sh
+# ✅ Automatically download all security tools using tool_manager
+RUN mkdir -p /app/tools && python init_tools.py || echo "Tool installation will happen on first scan"
 
-# Install FFUF
-RUN curl -L https://github.com/ffuf/ffuf/releases/download/v2.1.0/ffuf_2.1.0_linux_amd64.tar.gz -o /tmp/ffuf.tar.gz \
-    && tar -xzf /tmp/ffuf.tar.gz -C /usr/local/bin \
-    && chmod +x /usr/local/bin/ffuf \
-    && rm /tmp/ffuf.tar.gz
-
-# Set environment for Flask auto-reload
+# Set environment for Flask and tools
 ENV FLASK_APP=main.py
 ENV FLASK_ENV=development
 ENV FLASK_DEBUG=1
+ENV TOOLS_DIR=/app/tools
+ENV PATH="/app/tools:${PATH}"
 
 CMD ["python", "main.py"]

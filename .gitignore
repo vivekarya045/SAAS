@@ -15,3 +15,24 @@ build/
 
 # Env files
 .env
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pyc
+# Celery
+celerybeat-schedule.bak
+celerybeat-schedule.dir
+# Executables
+*.exe
+*.so
+*.dll
+# Virtualenv
+env/
+.venv/
+venv/
+# Editor
+.vscode/
+# Test
+.pytest_cache/

@@ -21,6 +21,7 @@ interface TreeNodeProps {
 const TreeNode = ({ subdomain, level, isLast = false, parentLines = [] }: TreeNodeProps) => {
   const [isExpanded, setIsExpanded] = useState(true);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [expandedOutputs, setExpandedOutputs] = useState<Set<number>>(new Set());
   
   const levelKey = `level_${level}_executed_commands`;
   const commands = subdomain[levelKey] as CommandExecution[];
@@ -28,6 +29,7 @@ const TreeNode = ({ subdomain, level, isLast = false, parentLines = [] }: TreeNo
   if (!commands || commands.length === 0) return null;
 
   const hasNextLevel = subdomain[`level_${level + 1}_executed_commands`]?.length > 0;
+  const OUTPUT_PREVIEW_LENGTH = 500; // Show first 500 chars
 
   const handleCopy = async (text: string, index: number) => {
     await navigator.clipboard.writeText(text);
@@ -35,11 +37,22 @@ const TreeNode = ({ subdomain, level, isLast = false, parentLines = [] }: TreeNo
     setTimeout(() => setCopiedIndex(null), 2000);
   };
 
+  const toggleOutputExpansion = (index: number) => {
+    setExpandedOutputs(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(index)) {
+        newSet.delete(index);
+      } else {
+        newSet.add(index);
+      }
+      return newSet;
+    });
+  };
+
   return (
     <div className="relative">
       {commands.map((cmdObj, idx) => {
         const isLastCmd = idx === commands.length - 1;
-        const showNextLevel = isLastCmd && hasNextLevel;
         
         return (
           <div key={`lvl${level}-${idx}`} className="relative">
@@ -87,6 +100,9 @@ const TreeNode = ({ subdomain, level, isLast = false, parentLines = [] }: TreeNo
                 ) : (
                   <ChevronRight className="w-4 h-4 text-terminal-accent flex-shrink-0" />
                 )}
+                <span className="text-terminal-accent font-mono text-xs font-semibold flex-shrink-0 bg-terminal-border/30 px-2 py-0.5 rounded">
+                  Level {level}
+                </span>
                 <span className="text-terminal-command font-mono text-sm flex-shrink-0">
                   {"$".repeat(level + 1)}
                 </span>
@@ -117,25 +133,47 @@ const TreeNode = ({ subdomain, level, isLast = false, parentLines = [] }: TreeNo
               {/* Command output */}
               {isExpanded && (
                 <div className="p-4 bg-terminal-bg animate-in slide-in-from-top-2 duration-200">
-                  <pre className="whitespace-pre-wrap text-white font-mono text-xs leading-relaxed overflow-x-auto">
-                    {cmdObj.output}
-                  </pre>
+                  {cmdObj.output && cmdObj.output.length > OUTPUT_PREVIEW_LENGTH ? (
+                    <div className="space-y-2">
+                      <pre className="whitespace-pre-wrap text-white font-mono text-xs leading-relaxed overflow-x-auto">
+                        {expandedOutputs.has(idx) 
+                          ? cmdObj.output 
+                          : `${cmdObj.output.substring(0, OUTPUT_PREVIEW_LENGTH)}...`}
+                      </pre>
+                      <button
+                        onClick={() => toggleOutputExpansion(idx)}
+                        className="text-blue-400 hover:text-blue-300 text-xs underline flex items-center gap-1 transition-colors"
+                      >
+                        {expandedOutputs.has(idx) ? (
+                          <>▲ Show Less (hiding {cmdObj.output.length - OUTPUT_PREVIEW_LENGTH} chars)</>
+                        ) : (
+                          <>▼ See Full Output ({cmdObj.output.length - OUTPUT_PREVIEW_LENGTH} more chars)</>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <pre className="whitespace-pre-wrap text-white font-mono text-xs leading-relaxed overflow-x-auto">
+                      {cmdObj.output}
+                    </pre>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Render next level */}
-            {showNextLevel && isExpanded && (
-              <TreeNode
-                subdomain={subdomain}
-                level={level + 1}
-                isLast={isLastCmd}
-                parentLines={[...parentLines, !isLastCmd]}
-              />
-            )}
+            {/* Render next level AFTER last command, not as its child */}
           </div>
         );
       })}
+      
+      {/* Render next level as sibling, not nested in last command */}
+      {hasNextLevel && (
+        <TreeNode
+          subdomain={subdomain}
+          level={level + 1}
+          isLast={false}
+          parentLines={[...parentLines, false]}
+        />
+      )}
     </div>
   );
 };
@@ -156,7 +194,8 @@ export const TreeCommandViewer = ({ subdomain }: TreeCommandViewerProps) => {
         <span className="text-terminal-text text-xs ml-2">Command Execution Tree</span>
       </div>
       
-      <TreeNode subdomain={subdomain} level={1} parentLines={[]} />
+      {/* Render all levels starting from 0 (initial nmap/ffuf) */}
+      <TreeNode subdomain={subdomain} level={0} parentLines={[]} />
     </div>
   );
 };

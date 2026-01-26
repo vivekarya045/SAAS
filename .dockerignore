@@ -1,0 +1,5 @@
+Backend/tools
+node_modules
+.git
+.vscode
+.env

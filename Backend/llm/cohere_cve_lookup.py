@@ -234,7 +234,7 @@ def call_cohere_chat(message_text, temperature=0.3, max_tokens=500):
     try:
         if COHERE_V2:
             # V2 API uses messages format - use valid 2026 model
-            models_to_try = ["command-r7b-12-2024"]
+            models_to_try = ["command-r-plus-08-2024"]
             
             for model in models_to_try:
                 try:
@@ -252,7 +252,7 @@ def call_cohere_chat(message_text, temperature=0.3, max_tokens=500):
             raise RuntimeError("All models failed in V2 API")
         else:
             # V1 API uses different parameters - use valid 2026 model
-            models_to_try = ["command-r7b-12-2024"]
+            models_to_try = ["command-r-plus-08-2024"]
             
             for model in models_to_try:
                 try:
@@ -719,13 +719,38 @@ def get_next_commands(scan_data, scan_terminator=None):
             return [_sanitize_local(v) for v in o]
         return o
 
+    # Extract only essential fields to avoid token limit (132k token limit)
+    # Limit arrays to prevent massive token usage
+    tech_list = scan_data.get("httpx_tech", [])
+    if isinstance(tech_list, list):
+        tech_list = tech_list[:10]  # Only first 10 technologies
+    
+    ports_list = scan_data.get("open_ports", scan_data.get("nmap", {}).get("open_ports", []))
+    if isinstance(ports_list, list):
+        ports_list = ports_list[:20]  # Only first 20 ports
+    
+    essential_data = {
+        "subdomain": scan_data.get("subdomain"),
+        "httpx_url": scan_data.get("httpx_url"),
+        "httpx_status_code": scan_data.get("httpx_status_code"),
+        "httpx_title": str(scan_data.get("httpx_title", ""))[:200],  # Limit title to 200 chars
+        "httpx_tech": tech_list,
+        "httpx_server": str(scan_data.get("httpx_server", ""))[:100],  # Limit server string
+        "open_ports": ports_list,
+        "dnsx_a": scan_data.get("dnsx_a", [])[:5],  # Only first 5 IPs
+        "nuclei_info": [],  # Skip nuclei info to save tokens
+        "risk_score": scan_data.get("risk_score"),
+        "current_depth": current_depth,
+        "executed_commands_count": len(executed_commands)
+    }
+
     message = f"""
 You are an elite penetration testing expert specializing in systematic security assessment and exploitation.
 
 {context_info}
 
 **SCAN DATA ANALYSIS:**
-{json.dumps(_sanitize_local(scan_data), indent=2)}
+{json.dumps(_sanitize_local(essential_data), indent=2)}
 
 **CRITICAL MISSION:** Generate 3 SPECIFIC, ACTIONABLE commands based on ACTUAL findings in the scan data above.
 

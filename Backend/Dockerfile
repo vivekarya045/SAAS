@@ -31,19 +31,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Set environment variables
-ENV FLASK_APP=app.py
+ENV FLASK_APP=main.py
 ENV FLASK_RUN_HOST=0.0.0.0
 ENV PATH="/app/tools:${PATH}"
+ENV TOOLS_DIR=/app/tools
 
-# ✅ Automatically download ProjectDiscovery tools (DNSx, HTTPx, Nuclei)
-RUN mkdir -p /app/tools
-RUN chmod +x /app/download_tools.sh && /app/download_tools.sh
-
-# Install FFUF
-RUN curl -L https://github.com/ffuf/ffuf/releases/download/v2.1.0/ffuf_2.1.0_linux_amd64.tar.gz -o /tmp/ffuf.tar.gz \
-    && tar -xzf /tmp/ffuf.tar.gz -C /usr/local/bin \
-    && chmod +x /usr/local/bin/ffuf \
-    && rm /tmp/ffuf.tar.gz
+# ✅ Automatically download all security tools using tool_manager
+RUN mkdir -p /app/tools && python init_tools.py
 
 # Expose the port the app runs on
 EXPOSE 5000

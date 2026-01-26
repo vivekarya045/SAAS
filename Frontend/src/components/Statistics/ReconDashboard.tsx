@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { Shield, Search, AlertTriangle, Clock, Download, Code, Play, Globe, Server, Activity, RefreshCw } from 'lucide-react';
+import { Shield, Search, AlertTriangle, Clock, Download, Code, Play, Globe, Server, Activity, RefreshCw, FileJson } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Layout } from '../layout/Layout';
-import { startOfWeek, format } from "date-fns";
 
 // Mock UI components
 const Card = ({ children, className = "" }: { children: ReactNode; className?: string }) => (
@@ -146,6 +145,8 @@ export default function ReconDashboard() {
   const [autoRefresh] = useState(false);
   const [scanType, setScanType] = useState<'subfinder' | 'knockpy'>('subfinder');
   const [autoDetected, setAutoDetected] = useState(false);
+  const [graphKey, setGraphKey] = useState(Date.now()); // Force graph remount
+  const [scanJsonData, setScanJsonData] = useState<any>(null); // JSON data state
 
   // Auto-detect which scan type has data
   const autoDetectScanType = async () => {
@@ -203,13 +204,23 @@ export default function ReconDashboard() {
         ? 'resultssubfinderchart' 
         : 'results';
 
+      // Add timestamp for cache-busting
+      const timestamp = Date.now();
       const url = validScanId
-        ? `http://localhost:5000/${baseEndpoint}?scan_id=${encodeURIComponent(validScanId)}`
-        : `http://localhost:5000/${baseEndpoint}`;
+        ? `http://localhost:5000/${baseEndpoint}?scan_id=${encodeURIComponent(validScanId)}&_t=${timestamp}`
+        : `http://localhost:5000/${baseEndpoint}?_t=${timestamp}`;
+      
+      console.log(`🔄 [${scanType}] Fetching main data from:`, url);
 
       const response = await fetch(url, {
         method: 'GET',
         credentials: 'include',
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0'
+        }
       });
 
       if (!response.ok) {
@@ -247,54 +258,93 @@ export default function ReconDashboard() {
   };
 
   const [trendData, setTrendData] = useState<TrendData[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
 
-  useEffect(() => {
-    const fetchTrends = async () => {
-      try {
-        // Pass scan_type parameter to backend
-        const url = `http://localhost:5000/scan-trends?scan_type=${scanType}`;
-        const res = await fetch(url, {
-          credentials: "include",
-        });
-
-        if (!res.ok) {
-          if (res.status === 404) {
-            setTrendData([]);
-            return;
-          }
-          throw new Error(`HTTP error! status: ${res.status}`);
+  // Fetch trend data whenever scanType changes
+  const fetchTrendData = async () => {
+    try {
+      setTrendLoading(true);
+      setTrendData([]); // Clear immediately
+      setGraphKey(Date.now()); // Force remount immediately
+      
+      // Force a small delay to ensure state updates
+      await new Promise(resolve => setTimeout(resolve, 50));
+      
+      const timestamp = Date.now();
+      const url = `http://localhost:5000/scan-trends?scan_type=${scanType}&_t=${timestamp}&nocache=${Math.random()}`;
+      
+      console.log(`🔄 [${scanType}] Fetching trend data from:`, url);
+      
+      const res = await fetch(url, {
+        credentials: "include",
+        cache: "no-store",
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0'
         }
+      });
 
-        const result = await res.json();
-        setTrendData(Array.isArray(result) ? result : []);
-      } catch (err) {
-        console.error("Error fetching scan trends", err);
-        setTrendData([]); // Set empty on error
+      if (!res.ok) {
+        if (res.status === 404) {
+          console.log(`⚠️ [${scanType}] No trend data found`);
+          setTrendData([]);
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
       }
-    };
 
-    if (autoDetected) { // Only fetch after auto-detection
-      void fetchTrends();
+      const result = await res.json();
+      console.log(`✅ [${scanType}] Received ${result.length} trend points`);
+      
+      // Normalize and tag data
+      const normalized = Array.isArray(result) 
+        ? result.map(item => ({
+            ...item,
+            subdomains: item.subdomains ?? item.count ?? 0,
+            scan_type: scanType
+          }))
+        : [];
+      
+      setTrendData(normalized);
+      setGraphKey(Date.now()); // Update again after data loads
+      
+      console.log(`📊 [${scanType}] Graph updated with ${normalized.length} points`);
+    } catch (err) {
+      console.error(`❌ [${scanType}] Trend fetch error:`, err);
+      setTrendData([]);
+    } finally {
+      setTrendLoading(false);
     }
-  }, [scanType, autoDetected]); // Re-fetch when scan type changes
+  };
+
+  // Trigger trend fetch when scanType changes
+  useEffect(() => {
+    console.log(`🎯 ScanType changed to: ${scanType}`);
+    void fetchTrendData();
+  }, [scanType]);
 
   const sortedTrendData = Array.isArray(trendData)
-    ? [...trendData].sort(
-        (a, b) =>
-          new Date(a.scanned_at_clean).getTime() -
-          new Date(b.scanned_at_clean).getTime()
-      )
+    ? [...trendData]
+        .filter(item => item.scanned_at_clean && item.subdomains !== undefined) // Filter out invalid items
+        .sort(
+          (a, b) =>
+            new Date(a.scanned_at_clean).getTime() -
+            new Date(b.scanned_at_clean).getTime()
+        )
     : [];
+  
+  // Debug log whenever sorted data changes
+  console.log(`📈 Sorted ${scanType} trend data:`, sortedTrendData.length, 'points');
 
   // Auto-detect on mount
   useEffect(() => {
     void autoDetectScanType();
   }, []);
 
-  // Auto-refresh every 30 seconds
+  // Fetch data when scan type changes or on mount
   useEffect(() => {
-    if (!autoDetected) return; // Wait for auto-detection
-    
+    console.log(`🔄 Fetching main data for: ${scanType}`);
     void fetchData();
     
     let interval: ReturnType<typeof setInterval> | undefined;
@@ -305,7 +355,7 @@ export default function ReconDashboard() {
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [autoRefresh, scanType, autoDetected]); // Re-fetch when scan type changes
+  }, [autoRefresh, scanType]); // Re-fetch when scan type changes
 
   // Filter data
   const filteredData = data;
@@ -559,9 +609,8 @@ export default function ReconDashboard() {
           <div className="flex bg-slate-700/50 rounded-lg p-1 border border-slate-600">
             <button
               onClick={() => {
-                console.log('📡 Switching to Subfinder scan type');
+                console.log('📡 Button: Switching to Subfinder');
                 setScanType('subfinder');
-                setAutoDetected(true); // Keep autoDetected true to allow data fetch
               }}
               className={`px-4 py-2 rounded-md transition-all font-medium ${
                 scanType === 'subfinder'
@@ -573,9 +622,8 @@ export default function ReconDashboard() {
             </button>
             <button
               onClick={() => {
-                console.log('🔨 Switching to Knockpy scan type');
+                console.log('🔨 Button: Switching to Knockpy');
                 setScanType('knockpy');
-                setAutoDetected(true); // Keep autoDetected true to allow data fetch
               }}
               className={`px-4 py-2 rounded-md transition-all font-medium ${
                 scanType === 'knockpy'
@@ -593,72 +641,137 @@ export default function ReconDashboard() {
         </div>
       </div>
 
-      <Card className="w-full bg-slate-800/50 border-l-4 border-slate-700 border-blue-700 shadow-md hover:shadow-purple-500/20 transition">
+      {/* GRAPH SECTION - Clean implementation */}
+      <Card 
+        key={`${scanType}-graph-${graphKey}`} 
+        className={`w-full bg-slate-800/50 border-l-4 shadow-md transition ${
+          scanType === 'subfinder' 
+            ? 'border-blue-600 hover:shadow-blue-500/20' 
+            : 'border-purple-600 hover:shadow-purple-500/20'
+        }`}
+      >
         <CardHeader>
-          <CardTitle className="text-lg font-bold bg-gradient-to-r from-purple-400 via-pink-400 to-fuchsia-400 bg-clip-text text-transparent animate-gradient">
-            Daily Scan Trends
+          <CardTitle className="text-lg font-bold flex items-center gap-2">
+            {scanType === 'subfinder' ? '📡' : '🔨'}
+            <span className={`bg-gradient-to-r ${
+              scanType === 'subfinder' 
+                ? 'from-blue-400 to-cyan-400' 
+                : 'from-purple-400 to-pink-400'
+            } bg-clip-text text-transparent`}>
+              Daily Scan Trends - {scanType === 'subfinder' ? 'Subfinder' : 'Knockpy'}
+            </span>
           </CardTitle>
           <CardDescription className="text-slate-400 mt-1">
-            Visual trend of subdomains and vulnerabilities detected
+            Subdomains discovered over time
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="h-[300px] overflow-x-auto pr-1 scrollbar-thin scrollbar-thumb-slate-600 scrollbar-track-transparent">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={sortedTrendData}
-                onClick={(e) => {
-                  const payload = e as unknown as { activePayload?: Array<{ payload?: TrendData }> };
-                  if (payload?.activePayload?.[0]?.payload?._id) {
-                    const selectedScanId = payload.activePayload[0].payload._id;
-                    void fetchData(selectedScanId);
-                  }
-                }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#ffffff20" />
-                <XAxis
-                  dataKey="scanned_at_clean"
-                  stroke="#ffffff80"
-                  tickFormatter={(value) =>
-                    new Date(value).toLocaleDateString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                    })
-                  }
-                  tick={{ fill: "#ffffffa0", fontSize: 12 }}
-                  label={{
-                    value: "Scan Date",
-                    position: "insideBottomRight",
-                    offset: -5,
-                    fill: "#ffffffb0",
-                    fontSize: 14
+          {trendLoading ? (
+            <div className="h-[300px] flex items-center justify-center text-slate-400">
+              <div className="text-center">
+                <RefreshCw className={`w-12 h-12 mx-auto mb-3 animate-spin ${
+                  scanType === 'subfinder' ? 'text-blue-400' : 'text-purple-400'
+                }`} />
+                <p>Loading {scanType === 'subfinder' ? 'Subfinder' : 'Knockpy'} trend data...</p>
+              </div>
+            </div>
+          ) : sortedTrendData.length === 0 ? (
+            <div className="h-[300px] flex items-center justify-center text-slate-400">
+              <div className="text-center">
+                <Activity className="w-12 h-12 mx-auto mb-3 opacity-50" />
+                <p>No {scanType === 'subfinder' ? 'Subfinder' : 'Knockpy'} trend data available</p>
+                <p className="text-sm mt-1">Run multiple {scanType} scans to see trends</p>
+              </div>
+            </div>
+          ) : (
+            <div className="h-[300px] overflow-x-auto">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={sortedTrendData}
+                  onClick={(e: any) => {
+                    if (e?.activePayload?.[0]?.payload?._id) {
+                      const selectedScanId = e.activePayload[0].payload._id;
+                      console.log(`📌 [${scanType} Graph] Selected scan_id:`, selectedScanId);
+                      void fetchData(selectedScanId);
+                    }
                   }}
-                />
-                <YAxis stroke="#ffffff80" />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "rgba(0, 0, 0, 0.8)",
-                    border: "1px solid rgba(255, 255, 255, 0.1)",
-                    borderRadius: "8px"
-                  }}
-                  labelStyle={{ color: "#fff" }}
-                  itemStyle={{ color: "#fff" }}
-                  formatter={(value: number | undefined, name: string | undefined) => [`${value ?? 0}`, name ?? '']}
-                  labelFormatter={(label: string) => {
-                    const cleaned = label.replace(/\+\d{2}:\d{2}$/, '');
-                    return `Scanned At: ${new Date(cleaned).toLocaleString("en-IN")}`;
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="subdomains"
-                  stroke="#8884d8"
-                  strokeWidth={2}
-                  dot={{ fill: "#8884d8" }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+                  margin={{ top: 10, right: 10, left: 10, bottom: 10 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                  <XAxis
+                    dataKey="scanned_at_clean"
+                    stroke="#94a3b8"
+                    tickFormatter={(value) => {
+                      try {
+                        return new Date(value).toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                        });
+                      } catch {
+                        return String(value);
+                      }
+                    }}
+                    tick={{ fill: "#cbd5e1", fontSize: 12 }}
+                  />
+                  <YAxis 
+                    stroke="#94a3b8" 
+                    tick={{ fill: "#cbd5e1", fontSize: 12 }}
+                    label={{
+                      value: "Subdomains",
+                      angle: -90,
+                      position: "insideLeft",
+                      fill: "#cbd5e1",
+                      fontSize: 13
+                    }}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "rgba(15, 23, 42, 0.95)",
+                      border: "1px solid rgba(148, 163, 184, 0.3)",
+                      borderRadius: "8px",
+                      padding: "12px"
+                    }}
+                    labelStyle={{ color: "#e2e8f0", fontWeight: "600", marginBottom: "4px" }}
+                    itemStyle={{ 
+                      color: scanType === 'subfinder' ? '#60a5fa' : '#c084fc',
+                      fontSize: "14px"
+                    }}
+                    formatter={(value: any) => {
+                      const numValue = Number(value);
+                      return [isNaN(numValue) ? 0 : numValue, 'Subdomains'];
+                    }}
+                    labelFormatter={(label: string) => {
+                      try {
+                        const cleaned = String(label).replace(/\+\d{2}:\d{2}$/, '');
+                        return `Scanned: ${new Date(cleaned).toLocaleString("en-IN")}`;
+                      } catch {
+                        return `Scanned: ${label}`;
+                      }
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="subdomains"
+                    stroke={scanType === 'subfinder' ? '#3b82f6' : '#a855f7'}
+                    strokeWidth={3}
+                    dot={{ 
+                      fill: scanType === 'subfinder' ? '#3b82f6' : '#a855f7', 
+                      r: 5,
+                      strokeWidth: 2,
+                      stroke: '#0f172a'
+                    }}
+                    activeDot={{ 
+                      r: 7, 
+                      fill: scanType === 'subfinder' ? '#60a5fa' : '#c084fc',
+                      strokeWidth: 3,
+                      stroke: '#fff'
+                    }}
+                    name="Subdomains"
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -973,6 +1086,82 @@ export default function ReconDashboard() {
           {filteredData.length > 50 && (
             <div className="mt-4 text-center text-slate-400 text-sm">
               Showing first 50 results of {filteredData.length} total
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Recent Scan JSON Viewer */}
+      <Card className="bg-slate-800/50 border-slate-700 border-l-4 border-emerald-500">
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-lg font-bold text-emerald-400">Recent Scan JSON Data</CardTitle>
+            <CardDescription className="text-slate-400 mt-1">
+              Complete scan data in JSON format with download option
+            </CardDescription>
+          </div>
+          <div className="flex gap-2">
+            <Button 
+              onClick={async () => {
+                try {
+                  const res = await fetch(`http://localhost:5000/recent-scan-json?scan_type=${scanType}&limit=1`, {
+                    credentials: 'include'
+                  });
+                  if (!res.ok) throw new Error('Failed to fetch');
+                  const jsonData = await res.json();
+                  
+                  // Download as JSON file
+                  const blob = new Blob([JSON.stringify(jsonData, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `scan-${scanType}-${new Date().toISOString().split('T')[0]}.json`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                } catch (err) {
+                  console.error('Download failed:', err);
+                }
+              }}
+              className="bg-emerald-600 hover:bg-emerald-700"
+            >
+              <Download className="w-4 h-4 mr-2" />
+              Download JSON
+            </Button>
+            <Button 
+              onClick={async () => {
+                try {
+                  const res = await fetch(`http://localhost:5000/recent-scan-json?scan_type=${scanType}&limit=1`, {
+                    credentials: 'include'
+                  });
+                  if (!res.ok) throw new Error('Failed to fetch');
+                  const jsonData = await res.json();
+                  setScanJsonData(jsonData);
+                } catch (err) {
+                  console.error('Fetch failed:', err);
+                  setScanJsonData(null);
+                }
+              }}
+              className="bg-blue-600 hover:bg-blue-700"
+            >
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Load Latest
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {scanJsonData ? (
+            <div className="bg-slate-900 rounded-lg p-4 max-h-[600px] overflow-auto">
+              <pre className="text-xs text-green-400 font-mono whitespace-pre-wrap break-words">
+                {JSON.stringify(scanJsonData, null, 2)}
+              </pre>
+            </div>
+          ) : (
+            <div className="text-center py-12 text-slate-400">
+              <FileJson className="w-16 h-16 mx-auto mb-4 opacity-50" />
+              <p className="text-lg">No JSON data loaded</p>
+              <p className="text-sm mt-2">Click "Load Latest" to view recent scan data</p>
             </div>
           )}
         </CardContent>

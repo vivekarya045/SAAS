@@ -671,7 +671,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">TLS Version</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.httpx_tls_tls_version || subdomain.httpx?.httpx_tls_tls_version || 'N/A'}
+        {subdomain.httpx_tls_version || subdomain.httpx?.httpx_tls_version || 'N/A'}
       </div>
     </div>
 

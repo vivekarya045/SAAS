@@ -74,6 +74,25 @@ export default function SubdomainDetails({ subdomain, onClose }: SubdomainDetail
   const [dirBruteLoading, setDirBruteLoading] = useState(false);
   const [ffufResults, setFfufResults] = useState<string[]>([]);
 
+  // Lookup helper: try multiple possible paths for the same logical field
+  const lookupField = (paths: string[]) => {
+    for (const p of paths) {
+      const parts = p.split('.');
+      let cur: any = subdomain as any;
+      let ok = true;
+      for (const part of parts) {
+        if (cur && Object.prototype.hasOwnProperty.call(cur, part)) {
+          cur = cur[part];
+        } else {
+          ok = false;
+          break;
+        }
+      }
+      if (ok && cur !== undefined && cur !== null) return cur;
+    }
+    return undefined;
+  };
+
 const handleDirBruteClick = async () => {
   setDirBruteLoading(true);
   try {
@@ -760,7 +779,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     {/* Subject CN */}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Subject CN</div>
-      <div className="modal-grid-value text-primary">{subdomain.httpx_tls_subject_cn || 'N/A'}</div>
+      <div className="modal-grid-value text-primary">{lookupField(['httpx_tls_subject_cn','httpx.httpx_tls_subject_cn','httpx.tls.subject_cn','httpx.tls.subject_common_name']) || 'N/A'}</div>
     </div>
 
     {/* Subject Alt Names */}
@@ -826,7 +845,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">TLS Version</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.httpx_tls_tls_version || 'N/A'}
+        {lookupField(['httpx_tls_version','httpx.httpx_tls_version','httpx.tls_version','httpx.tls.tls_version','httpx.tls.version']) || 'N/A'}
       </div>
     </div>
 
@@ -834,7 +853,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Cipher</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.httpx_tls_cipher || 'N/A'}
+        {lookupField(['httpx_tls_cipher','httpx.httpx_tls_cipher','httpx.tls_cipher','httpx.tls.cipher']) || 'N/A'}
       </div>
     </div>
 
@@ -908,47 +927,56 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
       <div className="modal-grid-item md:col-span-2">
         <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">CVEs</div>
         <div className="modal-grid-value flex flex-wrap gap-2 relative">
-          {Array.isArray(subdomain.cohere_cves) && subdomain.cohere_cves.length > 0 ? (
-            subdomain.cohere_cves.map((cve, idx) => {
-              const severity = cve.severity?.toLowerCase();
-              let borderColor = "border-gray-500";
-              let textColor = "text-gray-300";
-              let bgColor = "bg-gray-500/10";
+          {(() => {
+            const cveList = Array.isArray(subdomain.cohere_cves) && subdomain.cohere_cves.length > 0
+              ? subdomain.cohere_cves
+              : Array.isArray(subdomain.cves) && subdomain.cves.length > 0
+                ? subdomain.cves.map((id) => ({ cve: id, severity: '', desc: '' }))
+                : [];
 
-              if (severity === "high") {
-                borderColor = "border-red-500";
-                textColor = "text-red-300";
-                bgColor = "bg-red-500/10";
-              } else if (severity === "medium") {
-                borderColor = "border-yellow-500";
-                textColor = "text-yellow-300";
-                bgColor = "bg-yellow-500/10";
-              } else if (severity === "low") {
-                borderColor = "border-green-500";
-                textColor = "text-green-300";
-                bgColor = "bg-green-500/10";
+            if (cveList.length === 0) {
+              return (
+                <span className="text-gray-400 text-sm">No CVEs identified - scan may not have included vulnerability detection or no known vulnerabilities found</span>
+              );
+            }
+
+            return cveList.map((cve, idx) => {
+              const severity = cve.severity?.toLowerCase();
+              let borderColor = 'border-gray-500';
+              let textColor = 'text-gray-300';
+              let bgColor = 'bg-gray-500/10';
+
+              if (severity === 'high') {
+                borderColor = 'border-red-500';
+                textColor = 'text-red-300';
+                bgColor = 'bg-red-500/10';
+              } else if (severity === 'medium') {
+                borderColor = 'border-yellow-500';
+                textColor = 'text-yellow-300';
+                bgColor = 'bg-yellow-500/10';
+              } else if (severity === 'low') {
+                borderColor = 'border-green-500';
+                textColor = 'text-green-300';
+                bgColor = 'bg-green-500/10';
               }
 
               return (
                 <div key={idx} className="relative group">
-  <a
-    href={`https://nvd.nist.gov/vuln/detail/${cve.cve}`}
-    target="_blank"
-    rel="noopener noreferrer"
-    className={`px-3 py-1 ${bgColor} ${textColor} ${borderColor} border rounded-full text-xs cursor-pointer hover:underline`}
-  >
-    {cve.cve}
-  </a>
-  <div className="absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block w-64 bg-zinc-800 text-zinc-100 text-xs p-3 rounded-md shadow-lg transition-all">
-    {cve.desc}
-  </div>
-</div>
-
+                  <a
+                    href={`https://nvd.nist.gov/vuln/detail/${cve.cve}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`px-3 py-1 ${bgColor} ${textColor} ${borderColor} border rounded-full text-xs cursor-pointer hover:underline`}
+                  >
+                    {cve.cve}
+                  </a>
+                  <div className="absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block w-64 bg-zinc-800 text-zinc-100 text-xs p-3 rounded-md shadow-lg transition-all">
+                    {cve.desc}
+                  </div>
+                </div>
               );
-            })
-          ) : (
-            <span className="text-gray-400 text-sm">No CVEs identified - scan may not have included vulnerability detection or no known vulnerabilities found</span>
-          )}
+            });
+          })()}
         </div>
       </div>
     </div>
@@ -1013,8 +1041,9 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
         <div>
           Suggested Commands:
           <ul className="flex flex-col gap-2 mt-2">
-  {Array.isArray(subdomain.level_1_commands) && subdomain.level_1_commands.length > 0 ? (
-    subdomain.level_1_commands.map((cmd, i) => (
+  {(Array.isArray(subdomain.suggested_commands) && subdomain.suggested_commands.length > 0) || 
+   (Array.isArray(subdomain.level_1_commands) && subdomain.level_1_commands.length > 0) ? (
+    (subdomain.suggested_commands || subdomain.level_1_commands).map((cmd, i) => (
       <li key={i}>
         <button
           onClick={() => navigator.clipboard.writeText(cmd)}
@@ -1044,10 +1073,30 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
   <h3 className="modal-section-title text-blue-400 text-xl font-bold mt-6">
     &gt;&gt; Executed Commands
   </h3>
-  <div className="modal-section-content">
+      <div className="modal-section-content">
     <div className="bg-black text-blue-300 font-mono text-sm p-4 rounded-xl space-y-6 max-h-[400px] overflow-y-auto">
 
-      <TreeCommandViewer subdomain={subdomain} />
+      {/* Provide compatibility: TreeCommandViewer expects `level_1_executed_commands`. */}
+      {(() => {
+        // Normalize executed commands into the shape TreeCommandViewer expects:
+        // [{ command: string, output: string }]
+        const rawExec = (subdomain as any).level_1_executed_commands || (subdomain as any).executed_commands || [];
+        const normalized = Array.isArray(rawExec)
+          ? rawExec.map((e: any) => {
+              const cmd = e.command || (typeof e === 'string' ? e : JSON.stringify(e));
+              let out = '';
+              if (e.output) out = e.output;
+              else if (e.raw_output) out = e.raw_output;
+              else if (e.raw_results) out = JSON.stringify(e.raw_results, null, 2);
+              else if (e.open_ports) out = `open_ports: ${JSON.stringify(e.open_ports)}`;
+              else out = JSON.stringify(e);
+              return { command: cmd, output: out };
+            })
+          : [];
+
+        const viewerData = { ...(subdomain as any), level_1_executed_commands: normalized } as any;
+        return <TreeCommandViewer subdomain={viewerData} />
+      })()}
     </div>
   </div>
   

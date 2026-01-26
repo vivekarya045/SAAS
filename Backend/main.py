@@ -32,6 +32,7 @@ from nmap import run_single_nmap_scan
 from models import User
 from dotenv import load_dotenv
 from utils.subfinder_runner import run_subfinder_and_enhance_streaming  # Updated import
+from utils.comprehensive_scanner import run_comprehensive_scan_streaming  # New comprehensive scanner
 load_dotenv()
 from bson.son import SON
 from tasks import periodic_subdomain_scan  # Import Celery task
@@ -103,13 +104,10 @@ def resultssubfinder():
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    allowed = user.organization
-    print(f"Allowed org: {allowed}")
-
-    # 1. Find latest scan_id for this org
+    # Show all scans regardless of organization
+    # 1. Find latest scan_id
     match_stage = {
         "$match": {
-            "subdomain": {"$regex": f"{allowed}$"},
             "scan_id": {"$exists": True}
         }
     }
@@ -140,8 +138,7 @@ def resultssubfinder():
     # 2. Fetch all subdomains from that scan
     subdomains = list(collection_subfinder.find(
         {
-            "scan_id": latest_scan_id,
-            "subdomain": {"$regex": f"{allowed}$"}
+            "scan_id": latest_scan_id
         },
         {"_id": 0}
     ))
@@ -158,15 +155,13 @@ def resultssubfinderchart():
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    allowed = user.organization
     scan_id = request.args.get("scan_id")
 
     if scan_id:
         # Fetch specific scan_id
         subdomains = list(collection_subfinder.find(
             {
-                "scan_id": scan_id,
-                "subdomain": {"$regex": f"{allowed}$"}
+                "scan_id": scan_id
             },
             {"_id": 0}
         ))
@@ -179,7 +174,6 @@ def resultssubfinderchart():
         # Fetch latest scan_id (default behavior)
         match_stage = {
             "$match": {
-                "subdomain": {"$regex": f"{allowed}$"},
                 "scan_id": {"$exists": True}
             }
         }
@@ -208,8 +202,7 @@ def resultssubfinderchart():
 
         subdomains = list(collection_subfinder.find(
             {
-                "scan_id": latest_scan_id,
-                "subdomain": {"$regex": f"{allowed}$"}
+                "scan_id": latest_scan_id
             },
             {"_id": 0}
         ))
@@ -226,36 +219,25 @@ def scan_trends():
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    allowed = user.organization
     scan_type = request.args.get("scan_type", "subfinder")  # Accept scan_type parameter
 
     # Choose collection based on scan type
     target_collection = collection_subfinder if scan_type == "subfinder" else collection
     field_name = "subdomain" if scan_type == "subfinder" else "domain"
 
+    # Show all scans regardless of domain (removed organization filter)
+    # Note: scanned_at is stored as ISO string with timezone, so we use it directly (no $toDate needed)
     pipeline = [
         {
             "$match": {
-                field_name: {"$regex": f"{allowed}$"},
                 "scan_id": {"$exists": True}
-            }
-        },
-        {
-            "$addFields": {
-                "scanned_at_date": { "$toDate": "$scanned_at" }
             }
         },
         {
             "$group": {
                 "_id": "$scan_id",
                 "scanned_at_clean": {
-                    "$first": {
-                        "$dateToString": {
-                            "format": "%Y-%m-%dT%H:%M:%S",
-                            "date": "$scanned_at_date",
-                            "timezone": "Asia/Kolkata"  
-                        }
-                    }
+                    "$first": "$scanned_at"  # Use ISO string directly
                 },
                 "subdomains": { "$sum": 1 },
                 "vulnerabilities": {
@@ -270,7 +252,7 @@ def scan_trends():
             }
         },
         {
-            "$sort": { "scanned_at_clean": 1 }
+            "$sort": { "scanned_at_clean": 1 }  # ISO strings sort correctly
         }
     ]
 
@@ -278,18 +260,65 @@ def scan_trends():
     
     # Debug log to verify correct collection is being used
     print(f"📊 Scan trends for {scan_type}: Found {len(results)} data points from {target_collection.name}")
+    if results:
+        print(f"   Sample data point: {results[0]}")
     
     if not results:
-        # Try the other collection if no results
-        other_collection = collection if scan_type == "subfinder" else collection_subfinder
-        other_field = "domain" if scan_type == "subfinder" else "subdomain"
-        pipeline[0]["$match"][other_field] = pipeline[0]["$match"].pop(field_name)
-        results = list(other_collection.aggregate(pipeline))
-        
-        if not results:
-            return jsonify({"error": "No scan trends found"}), 404
+        return jsonify({"error": "No scan trends found"}), 404
 
     return jsonify(results)
+
+
+@app.route("/recent-scan-json")
+@jwt_required()
+def recent_scan_json():
+    """Get complete JSON data of recent scans with all details"""
+    user_id = get_jwt_identity()
+    user = User.find_by_id(user_id)
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    scan_type = request.args.get("scan_type", "subfinder")
+    limit = int(request.args.get("limit", 1))  # Default to latest scan
+    
+    # Choose collection based on scan type
+    target_collection = collection_subfinder if scan_type == "subfinder" else collection
+    
+    # Get latest scan_id(s)
+    pipeline = [
+        {"$match": {"scan_id": {"$exists": True}}},
+        {"$group": {
+            "_id": "$scan_id",
+            "scanned_at": {"$first": "$scanned_at"},
+            "count": {"$sum": 1}
+        }},
+        {"$sort": {"scanned_at": -1}},
+        {"$limit": limit}
+    ]
+    
+    recent_scans = list(target_collection.aggregate(pipeline))
+    
+    if not recent_scans:
+        return jsonify({"error": "No scans found"}), 404
+    
+    # Get full data for each scan
+    result = []
+    for scan in recent_scans:
+        scan_id = scan["_id"]
+        scan_data = list(target_collection.find(
+            {"scan_id": scan_id},
+            {"_id": 0}  # Exclude MongoDB _id
+        ))
+        
+        result.append({
+            "scan_id": scan_id,
+            "scan_type": scan_type,
+            "scanned_at": scan["scanned_at"],
+            "total_records": scan["count"],
+            "data": scan_data
+        })
+    
+    return jsonify(result)
 
 
 @app.route("/scan-diff-analysis")
@@ -300,13 +329,11 @@ def scan_diff_analysis():
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    allowed = user.organization
-
+    # Show all scans regardless of organization
     # Step 1: Get the latest two scans with aggregation similar to scan-trends
     pipeline = [
         {
             "$match": {
-                "subdomain": {"$regex": f"{allowed}$"},
                 "scan_id": {"$exists": True}
             }
         },
@@ -359,9 +386,9 @@ def scan_diff_analysis():
     latest_scan = latest_group["latest_doc"]
     previous_scan = previous_group["latest_doc"]
 
-    # Call Cohere LLM for comparison
+    # Call Cohere LLM for comparison (pass organization from user object)
     try:
-        analysis = generate_scan_comparison_report(previous_scan, latest_scan, allowed)
+        analysis = generate_scan_comparison_report(previous_scan, latest_scan, user.organization)
     except RuntimeError as e:
         return jsonify({"error": "LLM analysis failed", "details": str(e)}), 500
 
@@ -393,18 +420,13 @@ def results():
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
 
-    allowed = user.organization
     scan_id = request.args.get("scan_id")
 
     if scan_id:
         # Fetch specific scan_id from scan_results collection
         domains = list(collection.find(
             {
-                "scan_id": scan_id,
-                "$or": [
-                    {"domain": {"$regex": f"{allowed}$"}},
-                    {"subdomain": {"$regex": f"{allowed}$"}}
-                ]
+                "scan_id": scan_id
             },
             {"_id": 0}
         ))
@@ -415,32 +437,35 @@ def results():
         return jsonify(domains)
     else:
         # Try to fetch latest scan_id first
-        match_stage = {
-            "$match": {
-                "$or": [
-                    {"domain": {"$regex": f"{allowed}$"}},
-                    {"subdomain": {"$regex": f"{allowed}$"}}
-                ],
-                "scan_id": {"$exists": True}
+        # Note: scanned_at is stored as ISO string, so we can sort it directly
+        pipeline = [
+            {
+                "$match": {
+                    "scan_id": {"$exists": True}
+                }
+            },
+            {
+                "$sort": {"scanned_at": -1}  # Sort by ISO string (works correctly)
+            },
+            {
+                "$group": {
+                    "_id": "$scan_id",
+                    "latest_time": {"$first": "$scanned_at"}
+                }
+            },
+            {
+                "$sort": {"latest_time": -1}
+            },
+            {
+                "$limit": 1
             }
-        }
+        ]
 
-        sort_stage = {
-            "$sort": SON([("scanned_at", -1)])
-        }
-
-        group_stage = {
-            "$group": {
-                "_id": "$scan_id",
-                "latest_time": {"$first": "$scanned_at"}
-            }
-        }
-
-        latest_scan = list(collection.aggregate([
-            match_stage, sort_stage, group_stage,
-            {"$sort": {"latest_time": -1}},
-            {"$limit": 1}
-        ]))
+        latest_scan = list(collection.aggregate(pipeline))
+        
+        print(f"📊 /results (knockpy) aggregation: Found {len(latest_scan)} scan_ids")
+        if latest_scan:
+            print(f"   Latest scan_id: {latest_scan[0]['_id']}, time: {latest_scan[0]['latest_time']}")
 
         if latest_scan:
             # Found scan_id, return data for latest scan_id
@@ -448,26 +473,19 @@ def results():
 
             domains = list(collection.find(
                 {
-                    "scan_id": latest_scan_id,
-                    "$or": [
-                        {"domain": {"$regex": f"{allowed}$"}},
-                        {"subdomain": {"$regex": f"{allowed}$"}}
-                    ]
+                    "scan_id": latest_scan_id
                 },
                 {"_id": 0}
             ))
+            
+            print(f"   Returning {len(domains)} domains for scan_id: {latest_scan_id}")
 
             return jsonify(domains)
         else:
             # No scan_id exists, fallback to aggregation pipeline (legacy behavior)
             pipeline = [
                 {
-                    "$match": {
-                        "$or": [
-                            {"domain": {"$regex": f"{allowed}$"}},
-                            {"subdomain": {"$regex": f"{allowed}$"}}
-                        ]
-                    }
+                    "$match": {}
                 },
                 {"$addFields": {"scanned_at_date": {"$toDate": "$scanned_at"}}},
                 {"$sort": {"scanned_at_date": -1}},
@@ -615,8 +633,9 @@ def register():
         app.logger.exception(f'Registration error for {email}: {e}')
         return jsonify({'error': f'Registration failed: {str(e)}'}), 500
 
-    # âœ… Generate OTP and save:
+    # Generate OTP and save:
     otp = user.set_otp()
+    app.logger.info(f'OTP generated for {email}: {otp}')
 
  
     # Use configured mail username as sender when available
@@ -632,21 +651,33 @@ def register():
     # If MAIL_USERNAME / MAIL_PASSWORD are not configured, auto-verify and skip sending email
     mail_user = app.config.get('MAIL_USERNAME') or os.getenv('MAIL_USERNAME')
     mail_pass = app.config.get('MAIL_PASSWORD') or os.getenv('MAIL_PASSWORD')
+    
+    email_sent = False
     if not mail_user or not mail_pass:
         app.logger.warning('SMTP credentials not configured; auto-verifying user %s', email)
         user.is_verified = True
         user.otp = None
         user.otp_expires = None
         user.update()
+        email_sent = True
     else:
         try:
+            app.logger.info(f'Sending OTP email to {email} via {mail_user}')
             mail.send(msg)
+            app.logger.info(f'OTP email sent successfully to {email}')
+            email_sent = True
         except Exception as e:
-            app.logger.exception('Failed to send verification email: %s', e)
+            app.logger.exception(f'Failed to send verification email to {email}: %s', e)
+            return jsonify({
+                'error': 'Failed to send verification email. Please check email configuration.',
+                'details': str(e),
+                'user': user.to_dict()
+            }), 500
 
     resp = jsonify({
-        'message': 'User registered. Please check your email for the OTP to verify your account.',
-        'user': user.to_dict()
+        'message': 'User registered successfully. Please check your email for the OTP.' if email_sent else 'User registered.',
+        'user': user.to_dict(),
+        'email_sent': email_sent
     })
     return resp, 201
 
@@ -793,10 +824,11 @@ def rescan_stream_subfinder_dnsx_httpx():
     if not domain:
         return jsonify({"error": "Missing domain parameter"}), 400
 
-    if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
-        return jsonify({
-            "error": f"You can only scan domains ending with {user.organization}"
-        }), 403
+    # Domain restriction removed - users can scan any valid domain
+    # if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
+    #     return jsonify({
+    #         "error": f"You can only scan domains ending with {user.organization}"
+    #     }), 403
 
     
     def generate():
@@ -805,13 +837,14 @@ def rescan_stream_subfinder_dnsx_httpx():
         last_sent = time.time()
 
         try:
-            scan = run_subfinder_dnsx_httpx_stream(domain, collection_subfinder)
+            # ✅ Use the new comprehensive scanner instead of old subfinder.py
+            scan = run_comprehensive_scan_streaming(domain, collection_subfinder)
 
             while True:
                 try:
                     message = next(scan)
-                    # âœ… Add data: exactly once here
-                    yield f"data: {message}\n\n"
+                    # Already SSE formatted from comprehensive scanner
+                    yield message
                     last_sent = time.time()
 
                 except StopIteration:
@@ -852,10 +885,11 @@ def rescan_stream_subfinder_dnsx_httpx1():
     if not domain:
         return jsonify({"error": "Missing domain parameter"}), 400
 
-    if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
-        return jsonify({
-            "error": f"You can only scan domains ending with {user.organization}"
-        }), 403
+    # Domain restriction removed - users can scan any valid domain
+    # if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
+    #     return jsonify({
+    #         "error": f"You can only scan domains ending with {user.organization}"
+    #     }), 403
 
     
     def generate():
@@ -1048,9 +1082,9 @@ def rescan_stream():
     if not all(c.isalnum() or c in '.-' for c in domain):
         return jsonify({'error': f'Invalid domain format: {domain}'}), 400
 
-    if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
-   
-        return jsonify({'error': f'You can only scan domains ending with {user.organization}'}), 403
+    # Domain restriction removed - users can scan any valid domain
+    # if not (domain.endswith(user.organization) or domain == user.organization or any(domain.endswith("." + org) for org in [user.organization])):
+    #     return jsonify({'error': f'You can only scan domains ending with {user.organization}'}), 403
 
     # âœ… 3. Streaming generator with heartbeat
     def generate():
@@ -1202,10 +1236,71 @@ def background_scan_status(task_id):
     
     return jsonify(response)
 
+
+@app.route("/scan/comprehensive")
+def scan_comprehensive():
+    """
+    New comprehensive scanner endpoint using all tools:
+    Subfinder -> DNSx -> HTTPx -> Nuclei pipeline
+    Automatically downloads tools if missing
+    """
+    # Verify JWT from cookie
+    verify_jwt_in_request()
+    user_id = get_jwt_identity()
+    user = User.find_by_id(user_id)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+
+    # Validate domain parameter
+    domain = request.args.get("domain", "").strip()
+    domain = domain.replace(",", ".").replace(" ", "")
+    if not domain:
+        return jsonify({"error": "Missing domain parameter"}), 400
+    
+    def generate():
+        yield ": connected\n\n"  # SSE ping
+        last_sent = time.time()
+
+        try:
+            # Use the new comprehensive scanner
+            scan = run_comprehensive_scan_streaming(domain, collection_subfinder)
+
+            while True:
+                try:
+                    message = next(scan)
+                    yield message  # Already SSE formatted
+                    last_sent = time.time()
+
+                except StopIteration:
+                    yield 'data: {"type":"done","message":"Scan complete!"}\n\n'
+                    break
+
+                except Exception as e:
+                    import traceback
+                    error_detail = traceback.format_exc()
+                    print(f"❌ Scan error: {error_detail}")
+                    yield f'data: {{"type":"error","message":"Error: {str(e)}"}}\n\n'
+                    break
+
+                # Keep-alive every 10 seconds
+                if time.time() - last_sent > 10:
+                    yield ": keep-alive\n\n"
+                    last_sent = time.time()
+
+        except Exception as e:
+            import traceback
+            error_detail = traceback.format_exc()
+            print(f"❌ Pipeline error: {error_detail}")
+            yield f'data: {{"type":"error","message":"Failed to start: {str(e)}"}}\n\n'
+
+    return Response(generate(), mimetype="text/event-stream")
+
+
 # if __name__ == "__main__":
 #     app.run(debug=True)
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=True)
+
 
 
 

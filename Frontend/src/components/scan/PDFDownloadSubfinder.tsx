@@ -184,7 +184,7 @@ export default function SubfinderPDFDownloadButton({ subdomain }: PDFDownloadBut
       addSectionHeader('TLS Certificate Analysis');
       addField('TLS Host', subdomain.httpx_tls_host || 'Not Available');
       addField('TLS Port', subdomain.httpx_tls_port?.toString() || 'Not Available');
-      addField('TLS Version', subdomain.httpx_tls_tls_version || 'Not Available');
+      addField('TLS Version', subdomain.httpx_tls_version || 'Not Available');
       addField('Cipher Suite', subdomain.httpx_tls_cipher || 'Not Available', true);
       
       if (subdomain.httpx_tls_subject_cn) {
@@ -308,11 +308,11 @@ export default function SubfinderPDFDownloadButton({ subdomain }: PDFDownloadBut
         recommendations.push('Review HTTP response status - service may be inaccessible');
       }
       
-      if (!subdomain.httpx_tls_tls_version) {
+      if (!subdomain.httpx_tls_version) {
         recommendations.push('Ensure TLS is properly configured for encrypted communications');
       }
       
-      if (subdomain.httpx_tls_tls_version && subdomain.httpx_tls_tls_version.includes('1.0')) {
+      if (subdomain.httpx_tls_version && subdomain.httpx_tls_version.includes('1.0')) {
         recommendations.push('Upgrade TLS version - TLS 1.0 is deprecated and insecure');
       }
       

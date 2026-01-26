@@ -53,19 +53,32 @@ def run_nmap_custom(command_str, scan_id=None):
         open_ports = []
         
         import time
+        import threading
         start_time = time.time()
+        
+        # Timeout killer thread
+        def timeout_killer():
+            time.sleep(timeout_seconds)
+            if process.poll() is None:
+                print(f"⏱️ FORCE TIMEOUT ({timeout_seconds}s) - killing scan...")
+                try:
+                    process.terminate()
+                    time.sleep(2)
+                    if process.poll() is None:
+                        process.kill()
+                except:
+                    pass
+        
+        killer_thread = threading.Thread(target=timeout_killer, daemon=True)
+        killer_thread.start()
 
         for line in iter(process.stdout.readline, ""):
             if line == "" and process.poll() is not None:
                 break
             
-            # Check timeout
+            # Check timeout (defensive check, thread handles force kill)
             if time.time() - start_time > timeout_seconds:
-                print(f"⏱️ Timeout reached ({timeout_seconds}s) - terminating scan...")
-                process.terminate()
-                time.sleep(2)
-                if process.poll() is None:
-                    process.kill()
+                print(f"⏱️ Timeout reached ({timeout_seconds}s) - scan should be terminating...")
                 output_lines.append(f"\n[TIMEOUT] Scan terminated after {timeout_seconds} seconds\n")
                 break
             
@@ -77,7 +90,13 @@ def run_nmap_custom(command_str, scan_id=None):
                     if port_str.isdigit():
                         open_ports.append(int(port_str))
 
-        process.wait(timeout=10)
+        # Wait briefly for process to finish, but don't hang
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            print(f"⚠️ Process didn't exit cleanly - force killing...")
+            process.kill()
+            process.wait()
         full_output = "".join(output_lines)
 
         return {

@@ -403,6 +403,7 @@ def result(data):
 def execute_commands_with_recursion(row, level, max_level=3):
     """
     Recursively executes commands suggested by LLM up to max_level depth.
+    At level 1, prioritizes risk_tests as seed commands to ensure they execute.
     Returns list of execution results for the current level.
     """
     if level > max_level:
@@ -411,73 +412,161 @@ def execute_commands_with_recursion(row, level, max_level=3):
     
     yield log(f"🔄 Level {level}: Analyzing and generating commands...", "info")
     
-    # Get next commands from LLM based on current row state
-    try:
-        next_steps = get_next_commands(row)
-        commands = next_steps.get("commands", [])
-        explanation = next_steps.get("explanation", "No explanation provided.")
+    # Build proper context for LLM with all required fields
+    scan_context = {
+        "subdomain": row.get("subdomain", "unknown"),
+        "httpx_url": row.get("httpx_url") or row.get("httpx_url_https") or f"https://{row.get('subdomain', 'unknown')}",
+        "current_depth": level,
+        "httpx_status_code": row.get("httpx_status_code"),
+        "httpx_tech": row.get("httpx_tech", []),
+        "httpx_title": row.get("httpx_title"),
+        "open_ports": row.get("open_ports", []),
+        "nmap": row.get("nmap", {}),
+        "risk_score": row.get("risk_score"),
+        "cves": row.get("cves", []),
+        "executed_commands": [],
+        "last_command_output": ""
+    }
+    
+    # Collect all previously executed commands from all levels
+    for lvl in range(1, level + 1):
+        level_key = f"level_{lvl}"
+        level_commands = row.get(f"{level_key}_executed_commands", [])
+        if level_commands:
+            scan_context["executed_commands"].extend(level_commands)
+            # Get last output from previous level
+            if level_commands and lvl == level - 1:
+                scan_context["last_command_output"] = level_commands[-1].get("output", "")
+    
+    yield log(f"📊 Level {level} Context: {len(scan_context['open_ports'])} ports, {len(scan_context['httpx_tech'])} techs, {len(scan_context['executed_commands'])} prev commands", "info")
+    
+    # 🎯 LEVEL-SPECIFIC SEED COMMANDS: Filter risk_tests by current level
+    commands = []
+    explanation = "No explanation provided."
+    
+    # Get risk_tests and filter by current level
+    risk_tests = row.get("risk_tests", [])
+    if risk_tests and isinstance(risk_tests, list):
+        # Filter to only get commands for current level
+        level_prefix = f"Level {level}:"
+        level_commands = [cmd for cmd in risk_tests if cmd.startswith(level_prefix)]
         
-        if not commands:
-            yield log(f"✋ Level {level}: No commands suggested. Stopping recursion.", "info")
+        if level_commands:
+            commands = level_commands  # Use ALL commands for this level (no limit)
+            explanation = f"Level {level} seed commands from risk analysis: executing {len(commands)} security tests."
+            yield log(f"🎯 Level {level}: Using {len(commands)} risk_tests as seed commands: {commands[:3]}", "info")
+        else:
+            yield log(f"⚠️ Level {level}: No Level {level} commands in risk_tests, calling LLM...", "warn")
+    else:
+        yield log(f"⚠️ Level {level}: No risk_tests found, calling LLM for commands...", "warn")
+    
+    # Get next commands from LLM if no seed commands or for level > 1
+    if not commands:
+        try:
+            yield log(f"🧠 Level {level}: Calling LLM for command suggestions...", "info")
+            next_steps = get_next_commands(scan_context)
+            
+            if not next_steps:
+                yield log(f"❌ Level {level}: get_next_commands() returned None or empty", "warn")
+                return []
+                
+            commands = next_steps.get("commands", [])
+            explanation = next_steps.get("explanation", "No explanation provided.")
+            
+            if not commands:
+                yield log(f"✋ Level {level}: No commands suggested by LLM. Response: {next_steps}", "warn")
+                return []
+            
+            yield log(f"🎯 Level {level}: LLM suggested {len(commands)} commands: {commands[:3]}", "info")  # Show first 3
+            
+        except Exception as e:
+            yield log(f"❌ Level {level}: LLM command generation FAILED: {str(e)}", "error")
+            import traceback
+            yield log(f"📜 Traceback: {traceback.format_exc()}", "error")
+            row[f"level_{level}_error"] = str(e)
             return []
-        
-        yield log(f"🧠 Level {level}: LLM suggested {len(commands)} commands.", "info")
-        yield log(f"💡 Level {level} Explanation: {explanation}", "info")
-        
-        # Store commands and explanation at this level
-        level_key = f"level_{level}"
-        row[f"{level_key}_commands"] = commands
-        row[f"{level_key}_explanation"] = explanation
-        
-        # Execute each command
-        executed_outputs = []
-        
-        for idx, cmd in enumerate(commands, 1):
-            try:
-                buf = io.StringIO()
-                with contextlib.redirect_stdout(buf):
-                    run_command(cmd)
-                
-                output = buf.getvalue().strip()
-                executed_outputs.append({
-                    "command": cmd,
-                    "output": output,
-                    "error": "",
-                    "return_code": 0
-                })
-                
-                output_preview = output[:200] + ('...' if len(output) > 200 else '')
-                yield log(f"⚙️ Level {level} [{idx}/{len(commands)}]: Executed: {cmd}", "info")
-                yield log(f"📤 Level {level} Output: {output_preview}", "info")
-                
-            except Exception as ex:
-                executed_outputs.append({
-                    "command": cmd,
-                    "output": "",
-                    "error": str(ex),
-                    "return_code": -1
-                })
-                yield log(f"❌ Level {level}: Error executing {cmd}: {str(ex)}", "error")
-        
-        # Store execution results at this level
-        row[f"{level_key}_executed_commands"] = executed_outputs
-        yield log(f"✅ Level {level}: Completed execution of {len(executed_outputs)} commands.", "success")
-        
-        # Update row with latest execution results for next iteration
-        row[f"{level_key}_results_summary"] = {
-            "total_commands": len(commands),
-            "successful": sum(1 for e in executed_outputs if e["return_code"] == 0),
-            "failed": sum(1 for e in executed_outputs if e["return_code"] != 0),
-            "timestamp": datetime.datetime.now(IST).isoformat()
-        }
-        
-        # Recursively call for next level
-        yield log(f"🔁 Moving to Level {level + 1}...", "info")
-        yield from execute_commands_with_recursion(row, level + 1, max_level)
-        
-    except Exception as e:
-        yield log(f"❌ Level {level}: LLM command generation failed: {str(e)}", "error")
-        row[f"level_{level}_error"] = str(e)
+    
+    yield log(f"💡 Level {level} Explanation: {explanation}", "info")
+    
+    # Store commands and explanation at this level
+    level_key = f"level_{level}"
+    row[f"{level_key}_commands"] = commands
+    row[f"{level_key}_explanation"] = explanation
+    
+    # Execute each command
+    executed_outputs = []
+    
+    for idx, cmd in enumerate(commands, 1):
+        try:
+            yield log(f"⚙️ Level {level} [{idx}/{len(commands)}]: Executing: {cmd}", "info")
+            
+            # Strip "Level X: " prefix if present (for display purposes only)
+            clean_cmd = cmd
+            if cmd.startswith("Level "):
+                # Remove "Level X: " prefix (e.g., "Level 1: nmap..." -> "nmap...")
+                parts = cmd.split(": ", 1)
+                if len(parts) > 1:
+                    clean_cmd = parts[1]
+            
+            # Show command is running
+            yield log(f"⏳ Running: {clean_cmd}", "info")
+            
+            # Capture both stdout and return value
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                result = run_command(clean_cmd)
+            
+            # Use return value if available, otherwise use stdout
+            output = result if result else buf.getvalue().strip()
+            
+            # Extract raw_output from dict if result is a dict (nmap returns dict)
+            if isinstance(output, dict):
+                if 'raw_output' in output:
+                    output = output['raw_output']
+                elif 'output' in output:
+                    output = output['output']
+                else:
+                    output = str(output)
+            
+            if not output:
+                output = "(Command executed successfully but produced no output)"
+            
+            executed_outputs.append({
+                "command": cmd,
+                "output": str(output),
+                "error": "",
+                "return_code": 0
+            })
+            
+            output_preview = str(output)[:300] + ('...' if len(str(output)) > 300 else '')
+            yield log(f"✅ Level {level} [{idx}/{len(commands)}]: {cmd}", "success")
+            yield log(f"📤 Output preview: {output_preview}", "info")
+            
+        except Exception as ex:
+            error_msg = str(ex)
+            executed_outputs.append({
+                "command": cmd,
+                "output": "",
+                "error": error_msg,
+                "return_code": -1
+            })
+            yield log(f"❌ Level {level}: Error executing {cmd}: {error_msg}", "error")
+    
+    # Store execution results at this level
+    row[f"{level_key}_executed_commands"] = executed_outputs
+    yield log(f"✅ Level {level}: Completed execution of {len(executed_outputs)} commands.", "success")
+    
+    # Update row with latest execution results for next iteration
+    row[f"{level_key}_results_summary"] = {
+        "total_commands": len(commands),
+        "successful": sum(1 for e in executed_outputs if e["return_code"] == 0),
+        "failed": sum(1 for e in executed_outputs if e["return_code"] != 0),
+        "timestamp": datetime.datetime.now(IST).isoformat()
+    }
+    
+    # Recursively call for next level
+    yield log(f"🔁 Moving from Level {level} to Level {level + 1}...", "info")
+    yield from execute_commands_with_recursion(row, level + 1, max_level)
 
 
 def run_subfinder_dnsx_httpx_stream(domain, collection):
@@ -587,7 +676,17 @@ def run_subfinder_dnsx_httpx_stream(domain, collection):
                     for k, v in httpx_entry.items():
                         if k == "tls" and isinstance(v, dict):
                             for subk, subv in v.items():
+                                # Normalize keys returned by httpx/tls probe.
+                                # Some versions return keys like 'tls_version' which would
+                                # cause a DB field named 'httpx_tls_tls_version'. Create
+                                # both the original and a normalized key (strip leading 'tls_')
+                                # so frontend can reliably read `httpx_tls_version`.
+                                norm = subk
+                                if norm.startswith("tls_"):
+                                    norm = norm[len("tls_"):]
                                 row[f"httpx_tls_{subk}"] = subv
+                                # also set normalized key (e.g. httpx_tls_version)
+                                row[f"httpx_tls_{norm}"] = subv
                         elif k != "tls":
                             row[f"httpx_{k}"] = v
                     yield log(f"✅ [{i}/{len(subdomains)}] HTTPx: {sub}")
@@ -616,13 +715,18 @@ def run_subfinder_dnsx_httpx_stream(domain, collection):
                     yield log(f"❌ Nuclei error on {row['httpx_url']}: {str(e)}", "error")
 
             # CVE Suggestion based on httpx_tech
-            if "httpx_tech" in row and isinstance(row["httpx_tech"], list):
+            if "httpx_tech" in row and isinstance(row["httpx_tech"], list) and len(row["httpx_tech"]) > 0:
                 try:
+                    yield log(f"🔍 [{i}/{len(subdomains)}] Starting CVE lookup for {len(row['httpx_tech'])} technologies: {row['httpx_tech']}", "info")
                     cve_suggestions = get_cve_info(row["httpx_tech"])
                     row["cohere_cves"] = cve_suggestions
-                    yield log(f"📌 [{i}/{len(subdomains)}] Cohere suggested {len(cve_suggestions)} CVEs for {sub}")
+                    yield log(f"📌 [{i}/{len(subdomains)}] Cohere found {len(cve_suggestions)} CVEs for {sub}", "success" if cve_suggestions else "warn")
                 except Exception as e:
                     yield log(f"⚠️ Cohere CVE enrichment failed for {sub}: {str(e)}", "warn")
+                    import traceback
+                    yield log(f"📜 CVE Traceback: {traceback.format_exc()}", "error")
+            else:
+                yield log(f"⚠️ [{i}/{len(subdomains)}] No technologies detected for CVE lookup (httpx_tech: {row.get('httpx_tech')})", "warn")
 
             # Risk Scoring
             try:
@@ -643,7 +747,73 @@ def run_subfinder_dnsx_httpx_stream(domain, collection):
             except Exception as e:
                 yield log(f"❌ Recursive execution failed for {sub}: {str(e)}", "error")
 
-            # Store final row with all levels
+            # Normalize row to canonical frontend fields (no hardcoded fallbacks)
+            def normalize_scan_row(r):
+                # TLS / cert normalization: prefer structured httpx tls block, then httpx_* fields, then ssl_certificate
+                cert_list = []
+                httpx_tls = r.get('httpx_tls') if isinstance(r.get('httpx_tls'), dict) else {}
+                # collect available values without hardcoding constants
+                subject_cn = httpx_tls.get('subject_cn') or r.get('httpx_tls_subject_cn') or (r.get('ssl_certificate') or {}).get('subject_cn')
+                issuer_cn = httpx_tls.get('issuer_cn') or r.get('httpx_tls_issuer_cn') or (r.get('ssl_certificate') or {}).get('issuer_cn')
+                not_before = httpx_tls.get('not_before') or r.get('httpx_tls_not_before') or (r.get('ssl_certificate') or {}).get('valid_from')
+                not_after = httpx_tls.get('not_after') or r.get('httpx_tls_not_after') or (r.get('ssl_certificate') or {}).get('valid_to')
+                tls_version = httpx_tls.get('tls_version') or r.get('httpx_tls_version')
+                cipher = httpx_tls.get('cipher') or r.get('httpx_tls_cipher')
+                fingerprint = httpx_tls.get('fingerprint_hash') or r.get('httpx_tls_fingerprint_hash') or (r.get('httpx_tls') or {}).get('fingerprint')
+
+                if any([subject_cn, issuer_cn, not_before, not_after, tls_version, cipher, fingerprint]):
+                    cert_obj = {}
+                    if subject_cn: cert_obj['subject_cn'] = subject_cn
+                    if issuer_cn: cert_obj['issuer_cn'] = issuer_cn
+                    if not_before: cert_obj['not_before'] = not_before
+                    if not_after: cert_obj['not_after'] = not_after
+                    if tls_version: cert_obj['tls_version'] = tls_version
+                    if cipher: cert_obj['cipher'] = cipher
+                    if fingerprint: cert_obj['fingerprint'] = fingerprint
+                    cert_list.append(cert_obj)
+
+                # Attach canonical `cert` array only if not present or empty
+                if not r.get('cert'):
+                    r['cert'] = cert_list
+
+                # FFUF normalization: ensure `ffuf.results` and `ffuf.match_count` exist
+                ff = r.get('ffuf', {}) if isinstance(r.get('ffuf'), dict) else {}
+                results = ff.get('results') if isinstance(ff.get('results'), list) else []
+                ff_url = ff.get('url') or r.get('httpx_url') or r.get('httpx_final_url')
+                ff_match_count = ff.get('match_count') if isinstance(ff.get('match_count'), int) else len(results)
+                ff_normalized = {'url': ff_url, 'results': results, 'match_count': ff_match_count}
+                r['ffuf'] = ff_normalized
+
+                # Executed commands normalization: merge level_X_executed_commands into executed_commands
+                if not r.get('executed_commands'):
+                    merged = []
+                    for k, v in list(r.items()):
+                        if k.startswith('level_') and k.endswith('_executed_commands') and isinstance(v, list):
+                            merged.extend(v)
+                    # Also accept older shape 'level_1_executed_commands'
+                    if merged:
+                        r['executed_commands'] = merged
+
+                # Ensure top-level nmap open_ports are accessible via r['nmap']['open_ports'] and top-level open_ports
+                if 'nmap' in r and isinstance(r.get('nmap'), dict):
+                    nmap_open = r['nmap'].get('open_ports') or r['nmap'].get('ports')
+                    if nmap_open and not r.get('open_ports'):
+                        r['open_ports'] = nmap_open
+
+                # Ensure httpx canonical fields exist (httpx_url, httpx_status_code, httpx_tech)
+                httpx = r.get('httpx') if isinstance(r.get('httpx'), dict) else {}
+                # Some pipeline stores httpx_* flattened fields already; prefer those
+                if not r.get('httpx_url'):
+                    r['httpx_url'] = r.get('httpx_url') or r.get('httpx_final_url') or httpx.get('url')
+                if not r.get('httpx_status_code'):
+                    r['httpx_status_code'] = r.get('httpx_status_code') or httpx.get('status_code') or r.get('httpx_status')
+                if not r.get('httpx_tech'):
+                    r['httpx_tech'] = r.get('httpx_tech') or httpx.get('tech') or r.get('httpx_techs')
+
+                return r
+
+            # Normalize and then store final row with all levels
+            row = normalize_scan_row(row)
             collection.insert_one(row)
             row_to_send = dict(row)
             row_to_send.pop("_id", None)

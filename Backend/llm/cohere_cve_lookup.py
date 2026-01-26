@@ -7,6 +7,21 @@ import requests
 import cohere
 import os
 from dotenv import load_dotenv
+from bson import ObjectId
+from datetime import datetime
+
+
+def sanitize(obj):
+    """Recursively convert MongoDB-specific types to JSON-serializable values."""
+    if isinstance(obj, ObjectId):
+        return str(obj)
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    if isinstance(obj, dict):
+        return {k: sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [sanitize(v) for v in obj]
+    return obj
 
 # Try loading .env from several likely locations so the project works
 # whether run locally or inside the container. Order:
@@ -134,57 +149,83 @@ terminator = ScanTerminator(MAX_SCAN_DEPTH, MAX_TOTAL_COMMANDS, MAX_SCAN_DURATIO
 
 # === Fetch CVEs from NVD ===
 def get_cve_info(tech_stack):
-    if not tech_stack:
+    if not tech_stack or not isinstance(tech_stack, list):
+        print(f"⚠️ Invalid tech_stack parameter: {type(tech_stack)}")
         return []
 
     base_url = "https://services.nvd.nist.gov/rest/json/cves/2.0"
     final_results = []
     total_limit = 10
+    max_retries = 2
 
     def clean_tech(tech):
-        return tech.replace(":", " ").strip()
+        # Remove version numbers and special characters
+        cleaned = tech.replace(":", " ").replace("/", " ").strip()
+        # Take only the first word (e.g., "Bootstrap" from "Bootstrap:1")
+        return cleaned.split()[0] if cleaned else tech
 
-    for tech in tech_stack:
+    print(f"🔍 Starting CVE lookup for {len(tech_stack)} technologies...")
+    
+    for idx, tech in enumerate(tech_stack, 1):
         cleaned_tech = clean_tech(tech)
+        print(f"  [{idx}/{len(tech_stack)}] Searching CVEs for: {cleaned_tech} (original: {tech})")
 
-        try:
-            time.sleep(1.6)  # Respect NVD rate limit
-            params = {
-                "keywordSearch": cleaned_tech,
-                "resultsPerPage": 3
-            }
+        for attempt in range(max_retries):
+            try:
+                time.sleep(1.8)  # Respect NVD rate limit (increased from 1.6)
+                params = {
+                    "keywordSearch": cleaned_tech,
+                    "resultsPerPage": 3
+                }
 
-            response = requests.get(base_url, params=params)
-            print("Fetched:", cleaned_tech)
-            if response.status_code == 200:
-                data = response.json()
-                for vuln in data.get("vulnerabilities", []):
-                    if len(final_results) >= total_limit:
-                        break
+                response = requests.get(base_url, params=params, timeout=10)
+                
+                if response.status_code == 200:
+                    data = response.json()
+                    vulns = data.get("vulnerabilities", [])
+                    print(f"  ✅ Found {len(vulns)} CVEs for {cleaned_tech}")
+                    
+                    for vuln in vulns:
+                        if len(final_results) >= total_limit:
+                            break
 
-                    cve_id = vuln["cve"]["id"]
-                    desc = vuln["cve"]["descriptions"][0]["value"]
+                        cve_id = vuln["cve"]["id"]
+                        descriptions = vuln["cve"].get("descriptions", [])
+                        desc = descriptions[0]["value"] if descriptions else "No description available"
 
-                    severity = "Unknown"
-                    metrics = vuln["cve"].get("metrics", {})
-                    if "cvssMetricV31" in metrics:
-                        severity = metrics["cvssMetricV31"][0].get("cvssData", {}).get("baseSeverity", "Unknown")
-                    elif "cvssMetricV2" in metrics:
-                        severity = metrics["cvssMetricV2"][0].get("baseSeverity", "Unknown")
+                        severity = "Unknown"
+                        metrics = vuln["cve"].get("metrics", {})
+                        if "cvssMetricV31" in metrics:
+                            severity = metrics["cvssMetricV31"][0].get("cvssData", {}).get("baseSeverity", "Unknown")
+                        elif "cvssMetricV2" in metrics:
+                            severity = metrics["cvssMetricV2"][0].get("baseSeverity", "Unknown")
 
-                    final_results.append({
-                        "cve": cve_id,
-                        "desc": desc,
-                        "severity": severity
-                    })
-            else:
-                print(f"⚠️ API error for {cleaned_tech}: {response.status_code}")
-        except Exception as e:
-            print(f"❌ Error fetching CVEs for {cleaned_tech}: {str(e)}")
+                        final_results.append({
+                            "cve": cve_id,
+                            "desc": desc[:200] + "..." if len(desc) > 200 else desc,  # Truncate long descriptions
+                            "severity": severity,
+                            "technology": tech  # Store original tech name
+                        })
+                    break  # Success, exit retry loop
+                    
+                elif response.status_code == 403:
+                    print(f"  ⚠️ NVD API rate limit hit for {cleaned_tech}, attempt {attempt + 1}/{max_retries}")
+                    time.sleep(5)  # Wait longer on rate limit
+                else:
+                    print(f"  ⚠️ NVD API error {response.status_code} for {cleaned_tech}")
+                    break  # Don't retry on other errors
+                    
+            except requests.Timeout:
+                print(f"  ⏱️ Timeout fetching CVEs for {cleaned_tech}, attempt {attempt + 1}/{max_retries}")
+            except Exception as e:
+                print(f"  ❌ Error fetching CVEs for {cleaned_tech}: {str(e)}")
+                break  # Don't retry on unexpected errors
 
         if len(final_results) >= total_limit:
+            print(f"  🎯 Reached CVE limit ({total_limit}), stopping search")
             break
 
+    print(f"✅ CVE lookup complete: {len(final_results)} total CVEs found")
     return final_results
 
 # === Helper function to call Cohere API ===
@@ -192,8 +233,8 @@ def call_cohere_chat(message_text, temperature=0.3, max_tokens=500):
     """Helper function to handle both v1 and v2 Cohere API calls"""
     try:
         if COHERE_V2:
-            # V2 API uses messages format - try different models
-            models_to_try = ["command-r-plus-08-2024", "command-r-08-2024", "command-r", "command"]
+            # V2 API uses messages format - use valid 2026 model
+            models_to_try = ["command-r7b-12-2024"]
             
             for model in models_to_try:
                 try:
@@ -210,8 +251,8 @@ def call_cohere_chat(message_text, temperature=0.3, max_tokens=500):
                     continue
             raise RuntimeError("All models failed in V2 API")
         else:
-            # V1 API uses different parameters - try different models
-            models_to_try = ["command-r-08-2024", "command-r", "command"]
+            # V1 API uses different parameters - use valid 2026 model
+            models_to_try = ["command-r7b-12-2024"]
             
             for model in models_to_try:
                 try:
@@ -230,8 +271,178 @@ def call_cohere_chat(message_text, temperature=0.3, max_tokens=500):
     except Exception as e:
         raise RuntimeError(f"Cohere API call failed: {e}")
 
+
+# === Helper to expand generic risk test suggestions into concrete, levelled commands ===
+def expand_risk_tests(tests_list, sd):
+    """
+    Convert generic human-readable test suggestions into concrete commands grouped by level.
+    Returns a flat list of command strings (prefixed with Level markers for UI grouping).
+    """
+    if not tests_list or not isinstance(tests_list, list):
+        return []
+
+    subdomain = sd.get('subdomain') or 'TARGET'
+    # Prefer full URL when available
+    target_url = sd.get('httpx_url') or f"https://{subdomain}"
+    open_ports = sd.get('open_ports') or (sd.get('nmap', {}) or {}).get('open_ports', []) or []
+    ports_str = ",".join(str(p) for p in open_ports[:6]) if open_ports else "22,80,443,2000,5060"
+
+    expanded = []
+
+    for t in tests_list:
+        if not isinstance(t, str):
+            continue
+        
+        # First, replace any placeholders in the command
+        t = t.replace('<subdomain>', subdomain)
+        t = t.replace('<url>', target_url)
+        t = t.replace('<target>', subdomain)
+        t = t.replace('<domain>', subdomain)
+        
+        low = t.lower()
+
+        # NMAP commands - expand into multiple specific scans
+        if 'nmap' in low:
+            # Level 1: Service enumeration and version detection
+            expanded.append(f"Level 1: nmap -sV -sC -p {ports_str} {subdomain}")
+            if open_ports:
+                # Add port-specific vuln scans
+                expanded.append(f"Level 1: nmap -p {ports_str} --script vuln {subdomain}")
+                if 22 in open_ports:
+                    expanded.append(f"Level 1: nmap -p 22 --script ssh-auth-methods,ssh-brute {subdomain}")
+                if 5060 in open_ports:
+                    expanded.append(f"Level 1: nmap -sU -p 5060 --script sip-methods,sip-enum-users {subdomain}")
+                if 3306 in open_ports:
+                    expanded.append(f"Level 1: nmap -p 3306 --script mysql-vuln-cve2012-2122,mysql-enum {subdomain}")
+            # Full port scan if suggested
+            if '-p-' in t or 'all port' in low:
+                expanded.append(f"Level 1: nmap -p- -T4 {subdomain}")
+
+        # NIKTO commands - expand into comprehensive web scans
+        elif 'nikto' in low:
+            expanded.append(f"Level 2: nikto -h {target_url} -o nikto_{subdomain}.txt")
+            expanded.append(f"Level 2: nikto -h {target_url} -Tuning 123456789 -o nikto_full_{subdomain}.txt")
+
+        # OWASP ZAP commands - use ZAP Python API + alternative tools
+        elif 'zap' in low or 'owasp' in low:
+            # Primary: ZAP API scan (requires ZAP daemon running)
+            expanded.append(f"Level 2: zap-scan {target_url}")
+            # Alternatives: nikto, nuclei, whatweb (run regardless of ZAP availability)
+            expanded.append(f"Level 2: nikto -h {target_url} -Tuning 123456789 -o zap_alternative_{subdomain}.txt")
+            expanded.append(f"Level 2: nuclei -u {target_url} -t vulnerabilities/ -severity high,critical")
+            expanded.append(f"Level 2: whatweb {target_url} --aggression 3")
+
+        # NUCLEI commands - expand into CVE-specific and tech-specific scans
+        elif 'nuclei' in low:
+            expanded.append(f"Level 2: nuclei -u {target_url} -t cves/ -severity high,critical -o nuclei_cve_{subdomain}.txt")
+            expanded.append(f"Level 2: nuclei -u {target_url} -t exposures/ -o nuclei_exposures_{subdomain}.txt")
+            expanded.append(f"Level 2: nuclei -u {target_url} -t misconfiguration/ -o nuclei_misconfig_{subdomain}.txt")
+
+        # WHATWEB commands
+        elif 'whatweb' in low:
+            expanded.append(f"Level 2: whatweb {target_url} --aggression 3")
+            expanded.append(f"Level 2: whatweb {target_url} --aggression 3 --log-json whatweb_{subdomain}.json")
+
+        # Port scanning suggestions (generic) -> Level 1 discovery commands
+        elif 'port scan' in low or ('identify' in low and 'port' in low):
+            expanded.append(f"Level 1: nmap -sV -sC -p {ports_str} {subdomain}")
+            expanded.append(f"Level 1: nmap -Pn -sV --script=vuln {subdomain}")
+            if 22 in open_ports:
+                expanded.append(f"Level 1: nmap -p 22 --script ssh-auth-methods {subdomain}")
+            if 5060 in open_ports:
+                expanded.append(f"Level 1: nmap -sU -p 5060 --script sip-methods,sip-enum-users {subdomain}")
+
+        # Web application vulnerability scan suggestions -> Level 2
+        elif 'vulnerability scan' in low or 'web application' in low or 'cms' in low or 'application security' in low:
+            expanded.append(f"Level 2: nikto -h {target_url} -o nikto_{subdomain}.txt")
+            expanded.append(f"Level 2: nuclei -u {target_url} -t cves/,exposures/ -severity high,critical -o nuclei_{subdomain}.txt")
+            expanded.append(f"Level 2: whatweb {target_url} --aggression 3")
+            expanded.append(f"Level 2: curl -I {target_url}/.well-known/security.txt")
+            expanded.append(f"Level 2: curl -I {target_url}/robots.txt")
+            expanded.append(f"Level 2: curl -I {target_url}/.git/config")
+
+        # Simulate attack / Metasploit / Brute-force -> Level 3 (manual/exploit stage)
+        elif 'metasploit' in low or 'simulate' in low or ('assess' in low and 'exploit' in low) or 'brute' in low or 'hydra' in low or 'medusa' in low:
+            if 'brute' in low or 'hydra' in low or 'credentials' in low:
+                # Brute-force specific commands
+                if 22 in open_ports:
+                    expanded.append(f"Level 3: nmap -p 22 --script ssh-brute --script-args userdb=/usr/share/wordlists/metasploit/unix_users.txt {subdomain}")
+                if 21 in open_ports:
+                    expanded.append(f"Level 3: nmap -p 21 --script ftp-brute {subdomain}")
+                expanded.append(f"Level 3: # Manual: Use hydra for targeted brute-force: hydra -L users.txt -P passwords.txt {subdomain} ssh/ftp/http")
+            else:
+                expanded.append(f"Level 3: sqlmap -u {target_url} --batch --risk=1 --level=1")
+                expanded.append(f"Level 3: # Manual: Review Level 1-2 findings and execute targeted exploits")
+
+        # Cloud infrastructure review suggestions -> Level 2 commands
+        elif 'google cloud' in low or 'gcloud' in low or 'infrastructure' in low or 'cloud' in low:
+            expanded.append(f"Level 2: dig {subdomain} CNAME")
+            expanded.append(f"Level 2: dig {subdomain} TXT")
+            expanded.append(f"Level 2: dig {subdomain} NS")
+            expanded.append(f"Level 2: dig {subdomain} MX")
+            expanded.append(f"Level 2: curl -I {target_url}")
+
+        # Fallback: try to convert descriptive suggestion into concrete commands
+        else:
+            # If suggestion mentions 'port' or 'scan', default to nmap
+            if 'port' in low and 'scan' in low:
+                expanded.append(f"Level 1: nmap -sV -sC -p {ports_str} {subdomain}")
+                expanded.append(f"Level 1: nmap -p {ports_str} --script vuln {subdomain}")
+            elif 'web' in low or 'http' in low or 'application' in low:
+                expanded.append(f"Level 2: nikto -h {target_url}")
+                expanded.append(f"Level 2: whatweb {target_url} --aggression 3")
+                expanded.append(f"Level 2: curl -I {target_url}")
+            elif 'dns' in low:
+                expanded.append(f"Level 2: dig {subdomain} ANY")
+                expanded.append(f"Level 2: dig {subdomain} TXT")
+            else:
+                # Keep original but with concrete values
+                expanded.append(f"Level 2: {t}")
+
+    # Deduplicate while preserving order
+    seen = set()
+    deduped = []
+    for cmd in expanded:
+        if cmd not in seen:
+            deduped.append(cmd)
+            seen.add(cmd)
+
+    # Limit to a reasonable amount to avoid overly large arrays stored in DB
+    return deduped[:15]  # Increased to 15 to allow more commands
+
 # === Enhanced Risk Score + Recommendations with Tests ===
 def get_risk_score_and_suggestions(subdomain_data):
+    def _sanitize(obj):
+        # Recursively convert non-JSON types (ObjectId, datetime) to strings
+        if isinstance(obj, ObjectId):
+            return str(obj)
+        if isinstance(obj, datetime):
+            return obj.isoformat()
+        if isinstance(obj, dict):
+            return {k: _sanitize(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [_sanitize(v) for v in obj]
+        return obj
+
+    sd = _sanitize(subdomain_data)
+    
+    # 🔥 CRITICAL: Truncate large fields to avoid token limit (132k tokens)
+    # Extract only essential fields for risk scoring
+    compact_sd = {
+        "subdomain": sd.get("subdomain"),
+        "httpx_url": sd.get("httpx_url"),
+        "httpx_status_code": sd.get("httpx_status_code"),
+        "httpx_tech": sd.get("httpx_tech", [])[:10],  # Limit to 10 techs
+        "httpx_title": sd.get("httpx_title", "")[:200],  # Limit title length
+        "open_ports": sd.get("open_ports", []),
+        "nmap": {
+            "open_ports": sd.get("nmap", {}).get("open_ports", [])
+        } if sd.get("nmap") else {},
+        "cohere_cves": sd.get("cohere_cves", [])[:5],  # Limit to 5 CVEs
+        "nuclei_results": len(sd.get("nuclei_results", [])),  # Just count
+        "ffuf_results": len(sd.get("ffuf_results", [])),  # Just count, not full data
+    }
+    
     message = f"""
 You are a cybersecurity expert evaluating a subdomain based on scan data. Analyze the provided JSON input and perform the following tasks:
 
@@ -259,8 +470,8 @@ Respond ONLY in valid JSON format:
   "tests": ["<test_command1>", "<test_command2>", "<test_command3>"]
 }}
 
-Scan data:
-{json.dumps(subdomain_data, indent=2)}
+Scan data (truncated for API limits):
+{json.dumps(compact_sd, indent=2)}
 """
 
     try:
@@ -273,16 +484,144 @@ Scan data:
             for field in required_fields:
                 if field not in parsed:
                     parsed[field] = [] if field in ["suggestions", "tests"] else "Unknown"
+
+            # Post-process tests: expand human-readable suggestions into concrete, levelled commands
+            try:
+                parsed_tests = parsed.get('tests', [])
+                expanded = expand_risk_tests(parsed_tests, sd)
+                # If expansion produced concrete commands, replace tests with them
+                if expanded:
+                    parsed['tests'] = expanded
+            except Exception as e:
+                print(f"⚠️ expand_risk_tests failed: {e}")
+
             return parsed
         else:
             raise ValueError("No valid JSON found.")
     except Exception as e:
         print("⚠️ Risk scoring error:", e)
+        print("🔁 Falling back to heuristic risk scoring...")
+        
+        # ENHANCED Fallback: intelligent heuristic risk scoring with detailed analysis
+        risk_score = 0
+        reasons = []
+        suggestions = []
+        tests = []
+        
+        # Check open ports with detailed analysis
+        open_ports = sd.get('open_ports') or sd.get('nmap', {}).get('open_ports', [])
+        if isinstance(open_ports, list) and len(open_ports) > 0:
+            risk_score += min(len(open_ports), 3)
+            port_str = ", ".join(str(p) for p in open_ports[:5])
+            reasons.append(f"{len(open_ports)} open ports detected ({port_str})")
+            suggestions.append(f"Review necessity of {len(open_ports)} open ports; close unused ports and implement strict firewall rules")
+            tests.append(f"nmap -sV -sC -p {','.join(map(str, open_ports[:5]))} {sd.get('subdomain', 'target')}")
+        
+        # Check for sensitive ports with specific recommendations
+        sensitive_ports = {
+            22: ('SSH', 'Implement key-based authentication, disable password login, and use fail2ban'),
+            23: ('Telnet', 'CRITICAL: Disable Telnet immediately and use SSH instead'),
+            3306: ('MySQL', 'Ensure database is not exposed; bind to localhost and use VPN for remote access'),
+            3389: ('RDP', 'Use strong passwords, enable NLA, and restrict access via firewall'),
+            5060: ('SIP', 'Implement SIP authentication and rate limiting to prevent toll fraud'),
+            5900: ('VNC', 'Use SSH tunneling for VNC access and enable strong authentication'),
+            27017: ('MongoDB', 'Enable authentication and bind to localhost; never expose to internet')
+        }
+        for port in open_ports if isinstance(open_ports, list) else []:
+            if port in sensitive_ports:
+                risk_score += 2
+                service, recommendation = sensitive_ports[port]
+                reasons.append(f"⚠️ {service} exposed on port {port} - high security risk")
+                suggestions.append(recommendation)
+                tests.append(f"nmap -sV -sC -p {port} --script=vuln {sd.get('subdomain', 'target')}")
+        
+        # Check HTTP status with redirect analysis
+        status = sd.get('httpx_status_code')
+        url = sd.get('httpx_url', f"https://{sd.get('subdomain', 'target')}")
+        if status:
+            if status >= 200 and status < 300:
+                risk_score += 1
+                reasons.append(f"Web service accessible (HTTP {status})")
+                tests.append(f"curl -v {url}")
+            elif status >= 300 and status < 400:
+                reasons.append(f"Redirect detected (HTTP {status}) - verify destination security")
+                suggestions.append("Analyze redirect chain for open redirect vulnerabilities")
+                tests.append(f"curl -L -v {url}")
+            elif status == 401 or status == 403:
+                reasons.append(f"Authentication/Authorization required (HTTP {status})")
+                suggestions.append("Test for authentication bypass and weak credentials")
+                tests.append(f"curl -v -H 'X-Forwarded-For: 127.0.0.1' {url}")
+        
+        # Check technologies with specific CVE concerns
+        techs = sd.get('httpx_tech', [])
+        if isinstance(techs, list) and len(techs) > 0:
+            risk_score += 1
+            tech_str = ", ".join(str(t) for t in techs[:4])
+            reasons.append(f"{len(techs)} technologies detected: {tech_str}")
+            suggestions.append(f"Verify all {len(techs)} detected technologies are updated to latest secure versions")
+            
+            # Technology-specific tests
+            for tech in techs:
+                tech_lower = str(tech).lower()
+                if 'wordpress' in tech_lower:
+                    tests.append(f"wpscan --url {url} --enumerate vp,vt,u --api-token YOUR_TOKEN")
+                elif 'apache' in tech_lower or 'nginx' in tech_lower:
+                    tests.append(f"curl -I {url}")
+                elif 'php' in tech_lower:
+                    tests.append(f"curl {url}?test=phpinfo")
+        
+        # Check CVEs with severity analysis
+        cves = sd.get('cohere_cves', []) or sd.get('cves', [])
+        if isinstance(cves, list) and len(cves) > 0:
+            high_severity = sum(1 for c in cves if isinstance(c, dict) and c.get('severity', '').upper() in ['HIGH', 'CRITICAL'])
+            if high_severity > 0:
+                risk_score += min(high_severity * 3, 5)
+                reasons.append(f"🔴 {high_severity} HIGH/CRITICAL CVEs identified - immediate patching required")
+                suggestions.append(f"URGENT: Patch {high_severity} critical vulnerabilities identified in CVE scan")
+            else:
+                risk_score += min(len(cves), 3)
+                reasons.append(f"{len(cves)} CVEs identified")
+                suggestions.append("Review and patch all identified vulnerabilities according to severity")
+            
+            # Add CVE-specific tests
+            for cve in cves[:2]:  # Test top 2 CVEs
+                if isinstance(cve, dict) and cve.get('cve'):
+                    tests.append(f"# Test for {cve.get('cve')}: nmap --script vuln {sd.get('subdomain', 'target')}")
+        
+        # Check for cloud services (lower risk but still needs hardening)
+        server_header = sd.get('httpx_server', '')
+        if 'cloudflare' in str(server_header).lower():
+            reasons.append("Cloudflare WAF detected - good baseline protection")
+            risk_score = max(0, risk_score - 1)  # Reduce risk slightly
+        elif 'google' in str(server_header).lower():
+            reasons.append("Google Cloud infrastructure detected")
+        
+        # Cap risk score at 10
+        risk_score = min(risk_score, 10)
+        
+        # Generate comprehensive suggestions if none
+        if not suggestions:
+            suggestions = [
+                "Implement comprehensive security monitoring with intrusion detection",
+                "Conduct regular penetration testing and vulnerability assessments",
+                "Enable strict firewall rules with default-deny policy"
+            ]
+        
+        # Generate intelligent test commands if none
+        if not tests:
+            subdomain = sd.get('subdomain', 'target')
+            tests = [
+                f"nmap -sV -sC {subdomain}",
+                f"curl -v {url}",
+                f"dig {subdomain} TXT",
+                f"whatweb {url} --aggression 3"
+            ]
+        
         return {
-            "risk_score": -1,
-            "reason": f"Failed to get a response: {str(e)}",
-            "suggestions": [],
-            "tests": []
+            "risk_score": risk_score,
+            "reason": "Heuristic analysis: " + "; ".join(reasons) if reasons else "Limited scan data available",
+            "suggestions": suggestions[:3],
+            "tests": tests[:3]
         }
 
 # === Scan Comparison ===
@@ -294,10 +633,10 @@ Compare the following two scans for the subdomain '{subdomain}'. Highlight:
 - Suggestions to mitigate new risks
 
 Previous Scan:
-{json.dumps(previous_scan, indent=2)}
+{json.dumps(sanitize(previous_scan), indent=2)}
 
 Latest Scan:
-{json.dumps(latest_scan, indent=2)}
+{json.dumps(sanitize(latest_scan), indent=2)}
 """
 
     try:
@@ -369,64 +708,84 @@ def get_next_commands(scan_data, scan_terminator=None):
 **IMPORTANT:** If the previous output shows no interesting findings or vulnerabilities, suggest fewer or no commands.
 """
 
+    def _sanitize_local(o):
+        if isinstance(o, ObjectId):
+            return str(o)
+        if isinstance(o, datetime):
+            return o.isoformat()
+        if isinstance(o, dict):
+            return {k: _sanitize_local(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [_sanitize_local(v) for v in o]
+        return o
+
     message = f"""
-You are an expert in offensive security automation conducting recursive penetration testing.
+You are an elite penetration testing expert specializing in systematic security assessment and exploitation.
 
 {context_info}
 
-**SCAN DATA:**
-{json.dumps(scan_data, indent=2)}
+**SCAN DATA ANALYSIS:**
+{json.dumps(_sanitize_local(scan_data), indent=2)}
 
-**Your task:**
-Suggest 3 specific CLI commands a penetration tester should run next, chosen **strictly from this toolset and avoid numbering the commands give exact command**:
+**CRITICAL MISSION:** Generate 3 SPECIFIC, ACTIONABLE commands based on ACTUAL findings in the scan data above.
 
-**Available Tools (ONLY use these - others will FAIL):**
-- nmap -sV -p <ports> <target> (port/service scanning)
-- curl -I <url> (HTTP header analysis, redirects, SSL check)
-- dig <domain> <record_type> (DNS enumeration - use ANY, A, MX, TXT, CNAME)
-- whatweb <url> (web technology identification)
-- sqlmap -u "<url>" --batch --risk=1 (SQL injection testing)
-- wpscan --url <url> --enumerate vp,vt,u (WordPress security scan)
+**AVAILABLE TOOLS (ONLY use these - verify they exist):**
+- nmap -sV -p <ports> <target> (detailed service/version enumeration on specific ports)
+- nmap -sC -p <port> <target> (run default NSE scripts on specific port)
+- curl -I <url> (HTTP header inspection, SSL/TLS verification, redirect analysis)
+- curl -v <url> (verbose HTTP analysis with full headers and response)
+- dig <domain> <record_type> (DNS record enumeration: A, AAAA, MX, TXT, CNAME, NS, SOA)
+- whatweb <url> --aggression 3 (aggressive web technology fingerprinting)
+- sqlmap -u "<url>" --batch --risk=1 --level=1 (SQL injection detection)
+- wpscan --url <url> --enumerate vp,vt,u --api-token <token> (WordPress vulnerability scan)
+- zap-scan <url> (OWASP ZAP spider and vulnerability scan)
+- nikto -h <url> (web server vulnerability scanner)
+- nuclei -u <url> -t <templates> (fast vulnerability scanner using templates)
 
-**FORBIDDEN Tools (will fail - DO NOT use):**
-- nikto (TLS/SSL support broken)
-- testssl.sh (hexdump dependency missing)
-- dirb (not installed)
-- fierce (not installed)
-- gobuster (not installed)
+**COMMAND GENERATION RULES:**
+1. **ANALYZE FIRST:** Look at open_ports, httpx_url, httpx_tech, httpx_status_code, httpx_title, redirects
+2. **BE SPECIFIC:** Use actual ports, URLs, and technologies from scan data
+3. **AVOID GENERIC:** Don't suggest "scan all ports" if specific ports are already known
+4. **TARGET WEAKNESSES:**
+   - If SIP (5060) open → suggest: nmap -sV -sC -p 5060 {subdomain}
+   - If cisco-sccp (2000) open → suggest: nmap -sV -sC -p 2000 {subdomain}
+   - If specific tech detected → investigate that technology
+   - If redirect found → curl -v the redirect target
+   - If cloud service detected → probe cloud-specific endpoints
+5. **SMART DIRECTORY SCANNING:**
+   - If Google Cloud Run detected → try: curl -I {url}/.well-known/security.txt
+   - If admin panel suspected → try: curl -I {url}/admin, curl -I {url}/dashboard
+   - If API likely → try: curl -I {url}/api/v1, curl -I {url}/graphql
+6. **DNS INTELLIGENCE:**
+   - If main domain → dig {subdomain} TXT (check for SPF, DMARC)
+   - If cloud service → dig {subdomain} CNAME (trace DNS chain)
+7. **NO REPEATS:** Check executed_commands list - don't suggest already-run commands
+8. **DEPTH AWARENESS:** At depth {current_depth}/{MAX_SCAN_DEPTH}:
+   - Depth 0: Focus on discovery (service enum, tech detection, DNS)
+   - Depth 1: Focus on investigation (version checks, script scans, endpoint probing)
+   - Depth 2+: Focus on exploitation (targeted vulnerability checks)
 
-**Fallback Strategy:**
-- For directory scanning → use curl with common paths like /admin, /login, /api
-- For SSL testing → use curl -I https://domain to verify certificate
-- For subdomain discovery → use dig with different record types
+**TERMINATION CONDITIONS:**
+- If no interesting services/findings → suggest ZERO commands
+- If all obvious vectors exhausted → suggest ZERO commands
+- If target is hardened cloud service with no attack surface → suggest ZERO commands
 
-**Rules:**
-1. **CRITICAL:** Use ONLY tools from "Available Tools" list - forbidden tools will fail
-2. Commands must be fully runnable without extra dependencies
-3. For recursive scans (depth > 0): Focus on **exploiting or investigating** findings from previous outputs
-4. For initial scans (depth 0): Focus on **discovery and enumeration**
-5. Avoid repeating commands already executed
-6. Make commands specific to the target (replace <url>, <domain>, <target> with actual values)
-7. Prioritize high-value targets (admin panels, login pages, interesting directories)
-8. **CRITICAL:** If previous output shows no vulnerabilities or interesting findings, suggest ZERO commands to terminate scanning
-9. **DEPTH AWARENESS:** At depth {current_depth}/{MAX_SCAN_DEPTH}, be more selective about command suggestions
-10. No numbering or apostrophe before command
-11. **NEVER use: nikto, testssl.sh, dirb, fierce, gobuster** - they will fail
-12. If scanning directories, use: curl -I https://target/admin or curl -I https://target/api
-13. If checking SSL, use: curl -I https://target (not testssl.sh)
+**OUTPUT FORMAT (plain text, NO numbering, NO markdown, NO quotes around commands):**
 
-**Output format (plain text, no JSON, no markdown):**
+<command_1>
+<command_2>
+<command_3>
 
-<exact_command_1>
-<exact_command_2>
-<exact_command_3>
+**Explanation:** Justify each command based on SPECIFIC findings (e.g., "Port 5060 SIP service detected, checking for SIP vulnerabilities"). If suggesting zero commands, explain why (e.g., "Google Cloud Run service with no exposed attack surface").
 
-**Explanation:** State which finding triggered each command and why this is the logical next step. If no commands suggested, explain why scanning should terminate.
-
+**CONTEXT:**
 Target: {url}
 Domain: {subdomain}
-Current Depth: {current_depth}/{MAX_SCAN_DEPTH}
-Commands Executed: {len(executed_commands)}/{MAX_TOTAL_COMMANDS}
+Depth: {current_depth}/{MAX_SCAN_DEPTH}
+Commands: {len(executed_commands)}/{MAX_TOTAL_COMMANDS}
+Open Ports: {scan_data.get('open_ports', scan_data.get('nmap', {}).get('open_ports', 'Unknown'))}
+Technologies: {scan_data.get('httpx_tech', 'Unknown')}
+HTTP Status: {scan_data.get('httpx_status_code', 'Unknown')}
 """
 
     try:
@@ -435,7 +794,7 @@ Commands Executed: {len(executed_commands)}/{MAX_TOTAL_COMMANDS}
         commands = []
         explanation_lines = []
 
-        # Parse commands and explanation
+        # Enhanced parsing to extract commands from anywhere in response
         explanation_started = False
         for line in lines:
             line = line.strip()
@@ -443,11 +802,36 @@ Commands Executed: {len(executed_commands)}/{MAX_TOTAL_COMMANDS}
                 continue
             
             # Check if this line starts explanation
-            if any(keyword in line.lower() for keyword in ['explanation:', 'because', 'this command', 'the finding', 'based on', 'terminate', 'no commands']):
+            if any(keyword in line.lower() for keyword in ['explanation:', 'justification:', 'based on', 'reasoning:']):
                 explanation_started = True
             
+            # Extract commands from numbered lists: "1. **Command:** nmap ..."
+            # Match patterns like: "1.", "2.", "3." followed by command or "- " for bullets
+            numbered_match = re.match(r'^(?:\d+\.\s*(?:\*\*[^*]+\*\*\s*)?[-:]?\s*)(.+)', line)
+            bullet_match = re.match(r'^[-*]\s+(?:`)?(.+?)(?:`)?$', line)
+            
+            # Check if line contains a command (even within explanation)
+            # Look for tool names at start: nmap, curl, dig, whatweb, sqlmap, wpscan, zap-scan, nikto, nuclei, ffuf
+            if any(line.startswith(tool) or line.startswith(f"**Command") or (numbered_match and numbered_match.group(1).startswith(tool)) or (bullet_match and bullet_match.group(1).startswith(tool)) for tool in ['nmap', 'curl', 'dig', 'whatweb', 'sqlmap', 'wpscan', 'zap-scan', 'nikto', 'nuclei', 'ffuf']):
+                # Extract command, strip markdown formatting
+                cmd_line = line
+                
+                # Try numbered format first
+                if numbered_match:
+                    cmd_line = numbered_match.group(1)
+                elif bullet_match:
+                    cmd_line = bullet_match.group(1)
+                    
+                cmd_line = cmd_line.replace('**Command 1:**', '').replace('**Command 2:**', '').replace('**Command 3:**', '').replace('`', '').strip()
+                
+                if cmd_line and not cmd_line.startswith('#') and not cmd_line.startswith('**Explanation'):
+                    # Replace placeholders with actual values
+                    processed_line = cmd_line.replace('<url>', url).replace('<target>', subdomain).replace('<domain>', subdomain)
+                    commands.append(processed_line)
+                    continue  # Don't add to explanation
+            
             if not explanation_started:
-                # This is a command line
+                # This is a command line (old logic for backward compatibility)
                 if line and not line.startswith('#') and not line.startswith('**') and not line.startswith('*'):
                     # Replace placeholders with actual values
                     processed_line = line.replace('<url>', url).replace('<target>', subdomain).replace('<domain>', subdomain)
@@ -480,6 +864,144 @@ Commands Executed: {len(executed_commands)}/{MAX_TOTAL_COMMANDS}
             
         print(f"🎯 Generated {len(filtered_commands)} new commands for depth {current_depth}")
         print("Commands:", filtered_commands[:3])  # Limit to 3 commands
+
+        # If LLM produced nothing useful, fall back to INTELLIGENT heuristics
+        # based on scan_data (open ports, httpx_url, detected techs).
+        if (not filtered_commands or len(filtered_commands) == 0) and not should_terminate:
+            heuristics = []
+            # Prefer explicit httpx_url when present
+            target_url = scan_data.get('httpx_url') or scan_data.get('httpx_url_https') or f"https://{subdomain}"
+
+            # Collect open ports from common locations
+            ports = []
+            nmap_section = scan_data.get('nmap') if isinstance(scan_data.get('nmap'), dict) else {}
+            if isinstance(nmap_section, dict):
+                ports = nmap_section.get('open_ports') or nmap_section.get('ports') or []
+            if not ports:
+                ports = scan_data.get('open_ports') or scan_data.get('nmap_open_ports') or []
+            # Normalize ports list
+            try:
+                ports = [int(p) for p in ports]
+            except Exception:
+                ports = [int(p) for p in ports if isinstance(p, int) or (isinstance(p, str) and p.isdigit())] if ports else []
+
+            # INTELLIGENT PORT-SPECIFIC SCANNING (prioritize interesting services)
+            interesting_ports = {
+                21: 'ftp', 22: 'ssh', 23: 'telnet', 25: 'smtp', 53: 'dns',
+                80: 'http', 110: 'pop3', 143: 'imap', 443: 'https', 445: 'smb',
+                1433: 'mssql', 2000: 'cisco-sccp', 3306: 'mysql', 3389: 'rdp',
+                5060: 'sip', 5432: 'postgres', 5900: 'vnc', 8080: 'http-alt',
+                8443: 'https-alt', 27017: 'mongodb'
+            }
+            
+            if ports:
+                # Prioritize non-HTTP ports for deep scanning with vulnerability scripts
+                non_http_ports = [p for p in ports if p not in [80, 443, 8080, 8443]]
+                if non_http_ports:
+                    for port in non_http_ports[:3]:  # Scan top 3 non-HTTP ports with NSE vuln scripts
+                        service = interesting_ports.get(port, 'unknown')
+                        heuristics.append(f"nmap -sV -sC -p {port} --script=vuln {subdomain}")
+                        # Add service-specific tests
+                        if port == 22:  # SSH
+                            heuristics.append(f"nmap -p {port} --script ssh-auth-methods,ssh-publickey-acceptance {subdomain}")
+                        elif port == 5060:  # SIP
+                            heuristics.append(f"nmap -sU -p {port} --script sip-methods,sip-enum-users {subdomain}")
+                        elif port == 3306:  # MySQL
+                            heuristics.append(f"nmap -p {port} --script mysql-info,mysql-vuln-cve2012-2122 {subdomain}")
+                        elif port == 27017:  # MongoDB
+                            heuristics.append(f"nmap -p {port} --script mongodb-info,mongodb-databases {subdomain}")
+                else:
+                    # All ports are HTTP - do comprehensive version scan
+                    port_list = ",".join(str(p) for p in sorted(set(ports)))
+                    heuristics.append(f"nmap -sV -sC -p {port_list} {subdomain}")
+
+            # If we have an HTTP(S) URL, do SMART web probing with critical security checks
+            if target_url:
+                # Check if already did basic curl - avoid repeats
+                already_curled = any('curl -I' in cmd.get('command', '') for cmd in executed_commands)
+                
+                if not already_curled:
+                    heuristics.append(f"curl -v {target_url}")  # Verbose for full header analysis
+                
+                # Check for critical security files and endpoints (prioritized by importance)
+                security_paths = [
+                    '/.well-known/security.txt',  # Security contact info
+                    '/robots.txt',                 # Disallowed paths
+                    '/.git/config',                # Exposed git repo
+                    '/.env',                       # Environment variables
+                    '/admin',                      # Admin panel
+                    '/api/v1',                     # API endpoint
+                    '/swagger.json',               # API documentation
+                    '/.aws/credentials',           # AWS credentials
+                    '/wp-admin',                   # WordPress admin
+                    '/phpmyadmin'                  # phpMyAdmin
+                ]
+                for path in security_paths[:6]:  # Check top 6 critical paths
+                    heuristics.append(f"curl -I {target_url}{path}")
+                
+                # Aggressive web tech fingerprinting if not done
+                already_whatweb = any('whatweb' in cmd.get('command', '') for cmd in executed_commands)
+                if not already_whatweb:
+                    heuristics.append(f"whatweb {target_url} --aggression 3")
+
+            # DNS INTELLIGENCE GATHERING (comprehensive record analysis)
+            dns_already_checked = any('dig' in cmd.get('command', '') for cmd in executed_commands)
+            if not dns_already_checked:
+                heuristics.append(f"dig {subdomain} TXT")     # SPF, DMARC, verification records
+                heuristics.append(f"dig {subdomain} CNAME")   # DNS chain for cloud providers
+                heuristics.append(f"dig {subdomain} MX")      # Mail servers (email security)
+                heuristics.append(f"dig {subdomain} NS")      # Name servers (DNS infrastructure)
+
+            # TECHNOLOGY-SPECIFIC PROBES
+            techs = scan_data.get('httpx_tech') or scan_data.get('httpx_techs') or scan_data.get('tech') or []
+            if isinstance(techs, str):
+                techs = [techs]
+            
+            for tech in techs:
+                tech_lower = str(tech).lower() if tech else ''
+                if 'wordpress' in tech_lower:
+                    heuristics.append(f"wpscan --url {target_url or f'https://{subdomain}'} --enumerate vp,vt,u")
+                elif 'joomla' in tech_lower:
+                    heuristics.append(f"curl -I {target_url}/administrator")
+                elif 'drupal' in tech_lower:
+                    heuristics.append(f"curl -I {target_url}/user/login")
+                elif 'apache' in tech_lower or 'nginx' in tech_lower:
+                    heuristics.append(f"curl -I {target_url}/.htaccess")
+
+            # SQL INJECTION PROBES (if query params found)
+            discovered = scan_data.get('discovered_urls') or scan_data.get('httpx_urls') or []
+            if isinstance(discovered, str):
+                discovered = [discovered]
+            for u in discovered:
+                try:
+                    if isinstance(u, str) and '?' in u:
+                        heuristics.append(f'sqlmap -u "{u}" --batch --risk=1 --level=1')
+                        break
+                except Exception:
+                    continue
+
+            # Deduplicate while preserving order
+            seen_h = set()
+            heur_unique = []
+            for h in heuristics:
+                if h not in seen_h:
+                    heur_unique.append(h)
+                    seen_h.add(h)
+
+            # Filter out already executed commands
+            executed_cmds_set = {cmd.get('command', '') for cmd in executed_commands}
+            heur_unique = [h for h in heur_unique if h not in executed_cmds_set]
+
+            if heur_unique:
+                filtered_commands = heur_unique[:6]  # Top 6 most relevant security commands
+                should_terminate = False
+                explanation = explanation or f'Intelligent heuristics: comprehensive analysis of {len(ports)} open ports, {len(techs)} technologies, and security-critical endpoints.'
+                print(f"🔁 Falling back to INTELLIGENT heuristics: generated {len(filtered_commands)} commands")
+                print(f"   Commands: {filtered_commands[:3]}...")
+            else:
+                # Nothing to do — terminate scanning
+                should_terminate = True
+                explanation = explanation or 'All heuristic vectors exhausted; no further commands available.'
         
         # Update terminator if provided
         if scan_terminator:
@@ -490,7 +1012,7 @@ Commands Executed: {len(executed_commands)}/{MAX_TOTAL_COMMANDS}
                 scan_terminator.record_failure()
         
         return {
-            "commands": filtered_commands[:3] if not should_terminate else [],  # Limit to 3 commands max
+            "commands": filtered_commands[:6] if not should_terminate else [],  # Up to 6 important commands
             "explanation": explanation if explanation else "Commands suggested based on scan findings.",
             "context_depth": current_depth,
             "total_generated": len(unique_commands),
@@ -519,6 +1041,17 @@ def analyze_command_output(command, output, subdomain):
     Analyze command output to identify vulnerabilities and suggest next steps
     Now includes termination recommendations
     """
+    def _sanitize_local2(o):
+        if isinstance(o, ObjectId):
+            return str(o)
+        if isinstance(o, datetime):
+            return o.isoformat()
+        if isinstance(o, dict):
+            return {k: _sanitize_local2(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [_sanitize_local2(v) for v in o]
+        return o
+
     message = f"""
 Analyze this penetration testing command output and identify:
 

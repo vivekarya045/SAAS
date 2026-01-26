@@ -31,6 +31,16 @@ def run_nmap_custom(command_str, scan_id=None):
     try:
         print(f"🔍 Running Nmap scan...")
         print(f"📡 Running: {' '.join(full_cmd)}")
+        
+        # Add timeout to prevent long-running scans
+        timeout_seconds = 300  # 5 minutes max for normal scans
+        if '--script=vuln' in command_str or '--script vuln' in command_str:
+            timeout_seconds = 60  # ONLY 1 minute for vuln scripts (they're very slow)
+            print(f"⚠️ Vuln scan detected - aggressive timeout: {timeout_seconds}s")
+        elif '-sV' in command_str and '--script' in command_str:
+            timeout_seconds = 120  # 2 minutes for service detection + scripts
+            print(f"⏱️ Service + script scan - timeout: {timeout_seconds}s")
+        
         process = subprocess.Popen(
             full_cmd,
             shell=use_shell,
@@ -41,10 +51,24 @@ def run_nmap_custom(command_str, scan_id=None):
 
         output_lines = []
         open_ports = []
+        
+        import time
+        start_time = time.time()
 
         for line in iter(process.stdout.readline, ""):
             if line == "" and process.poll() is not None:
                 break
+            
+            # Check timeout
+            if time.time() - start_time > timeout_seconds:
+                print(f"⏱️ Timeout reached ({timeout_seconds}s) - terminating scan...")
+                process.terminate()
+                time.sleep(2)
+                if process.poll() is None:
+                    process.kill()
+                output_lines.append(f"\n[TIMEOUT] Scan terminated after {timeout_seconds} seconds\n")
+                break
+            
             if line:
                 print(line.rstrip())
                 output_lines.append(line)
@@ -53,14 +77,8 @@ def run_nmap_custom(command_str, scan_id=None):
                     if port_str.isdigit():
                         open_ports.append(int(port_str))
 
-        process.wait()
+        process.wait(timeout=10)
         full_output = "".join(output_lines)
-
-        if scan_id and "append_tool_result" in globals() and callable(globals()["append_tool_result"]):
-            try:
-                append_tool_result(scan_id=scan_id, tool_name="nmap", command=wsl_command, output=full_output)
-            except Exception as e:
-                print(f"Warning: append_tool_result failed: {e}")
 
         return {
             "target": target,

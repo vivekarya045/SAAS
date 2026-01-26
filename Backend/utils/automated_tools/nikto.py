@@ -8,6 +8,11 @@ ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
 
 def run_nikto_scan(target_url):
     print("🧪 Running Nikto...")
+    
+    # Fix HTTPS URLs to HTTP (nikto has SSL issues)
+    if target_url.startswith('https://'):
+        target_url = target_url.replace('https://', 'http://')
+        print("⚠️ Note: Converted HTTPS to HTTP for nikto (SSL support unavailable)")
 
     # Dynamic command based on environment
     nikto_cmd = wrap_command(["nikto", "-h", target_url])

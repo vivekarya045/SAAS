@@ -4,6 +4,7 @@ from pymongo import MongoClient, ASCENDING
 from pymongo.errors import DuplicateKeyError
 from bson import ObjectId
 import random
+import secrets
 import os
 from dotenv import load_dotenv
 
@@ -22,7 +23,8 @@ users_collection.create_index([('email', ASCENDING)], unique=True)
 
 class User:
     def __init__(self, email, password=None, _id=None, password_hash=None, organization=None,
-                 created_at=None, last_login=None, is_verified=False, otp=None, otp_expires=None, name=None):
+                 created_at=None, last_login=None, is_verified=False, otp=None, otp_expires=None, name=None,
+                 reset_token=None, reset_expires=None):
         self.email = email
         if password_hash:
             self.password_hash = password_hash
@@ -38,6 +40,8 @@ class User:
         self.is_verified = is_verified
         self.otp = otp
         self.otp_expires = otp_expires
+        self.reset_token = reset_token
+        self.reset_expires = reset_expires
         self._id = _id
 
     @staticmethod
@@ -89,7 +93,9 @@ class User:
             'last_login': self.last_login,
             'is_verified': self.is_verified,
             'otp': self.otp,
-            'otp_expires': self.otp_expires
+            'otp_expires': self.otp_expires,
+            'reset_token': self.reset_token,
+            'reset_expires': self.reset_expires
         }
         result = users_collection.insert_one(user_data)
         self._id = result.inserted_id
@@ -103,7 +109,9 @@ class User:
                 'last_login': self.last_login,
                 'is_verified': self.is_verified,
                 'otp': self.otp,
-                'otp_expires': self.otp_expires
+                'otp_expires': self.otp_expires,
+                'reset_token': self.reset_token,
+                'reset_expires': self.reset_expires
             }}
         )
 
@@ -127,6 +135,34 @@ class User:
         self.otp_expires = datetime.utcnow() + timedelta(minutes=10)
         self.update()
         return self.otp
+
+    def set_reset_token(self, hours=1):
+        """Generate a password reset token and expiry (default 1 hour)."""
+        self.reset_token = secrets.token_urlsafe(32)
+        self.reset_expires = datetime.utcnow() + timedelta(hours=hours)
+        self.update()
+        return self.reset_token
+
+    def verify_reset_token(self, token):
+        """Verify provided reset token and expiry."""
+        if not self.reset_token or self.reset_token != token:
+            return False, 'Invalid reset token'
+        if not self.reset_expires or self.reset_expires < datetime.utcnow():
+            return False, 'Reset token expired'
+        return True, 'Valid token'
+
+    def clear_reset_token(self):
+        self.reset_token = None
+        self.reset_expires = None
+        self.update()
+
+    def set_password(self, new_password):
+        """Update user's password hash and persist."""
+        self.password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        # clear any reset tokens
+        self.reset_token = None
+        self.reset_expires = None
+        self.update()
 
     def verify_otp(self, otp):
         """Check OTP & expiry; if valid, mark verified and clear OTP."""

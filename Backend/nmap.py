@@ -31,20 +31,20 @@ def run_single_nmap_scan(subdomain):
         return {"error": f"Invalid target: {subdomain}"}
 
     # Detect environment and build command accordingly
+    # Optimized flags: -Pn (skip ping), -T4 (faster timing), --top-ports 1000 (scan common ports only), --max-retries 1, --host-timeout 180s
     if is_docker():
         # Running in Docker - use nmap directly
-        command = ["nmap", "-Pn", subdomain]
+        command = ["nmap", "-Pn", "-T4", "--top-ports", "1000", "--max-retries", "1", "--host-timeout", "180s", subdomain]
     elif os.name == 'nt':
         # Running on Windows - use WSL
-        command = ["wsl", "-d", "Ubuntu-22.04", "--", "nmap", "--unprivileged", "-Pn", subdomain]
+        command = ["wsl", "-d", "Ubuntu-22.04", "--", "nmap", "--unprivileged", "-Pn", "-T4", "--top-ports", "1000", "--max-retries", "1", "--host-timeout", "180s", subdomain]
     else:
         # Native Linux
-        command = ["nmap", "-Pn", subdomain]
+        command = ["nmap", "-Pn", "-T4", "--top-ports", "1000", "--max-retries", "1", "--host-timeout", "180s", subdomain]
     
     try:
-        print(f"🔍 Running nmap scan on {subdomain}")
-        print(f"📡 Command: {' '.join(command)}")
-        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+        print(f"🔍 Running Nmap port scan for: {subdomain}")
+        result = subprocess.run(command, capture_output=True, text=True, timeout=240)
         output = result.stdout
 
         open_ports = []

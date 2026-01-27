@@ -671,7 +671,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">TLS Version</div>
       <div className="modal-grid-value text-primary">
-        {subdomain.httpx_tls_version || subdomain.httpx?.httpx_tls_version || 'N/A'}
+        {subdomain.tls_version || subdomain.httpx_tls_version || subdomain.httpx?.httpx_tls_version || 'N/A'}
       </div>
     </div>
 
@@ -713,13 +713,24 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
   </h3>
   <div className="modal-section-content">
     <div className="bg-black p-4 rounded-md text-gray-200 font-mono text-sm space-y-4 border border-gray-700 shadow-lg">
-      {!subdomain.zap_alerts || subdomain.zap_alerts.length === 0 ? (
-        <div className="text-center py-4">
-          <span className="text-gray-500 italic">No security alerts detected</span>
-          <p className="text-xs text-gray-600 mt-2">ZAP scan not run or no vulnerabilities found</p>
-        </div>
-      ) : (
-        subdomain.zap_alerts.map((alert, idx) => {
+      {(() => {
+        // Check multiple possible ZAP data structures
+        const zapAlerts = subdomain.zap_alerts || 
+                         (subdomain as any).zap?.alerts || 
+                         [];
+        
+        if (!zapAlerts || zapAlerts.length === 0) {
+          return (
+            <div className="text-center py-4">
+              <span className="text-green-500">✓ No security vulnerabilities found</span>
+              <p className="text-xs text-gray-600 mt-2">
+                {(subdomain as any).zap ? 'ZAP scan completed successfully' : 'ZAP scan not yet run'}
+              </p>
+            </div>
+          );
+        }
+        
+        return zapAlerts.map((alert: any, idx: number) => {
           const isExpanded = expandedAlerts[idx] || false;
           
           const toggleAlert = () => {
@@ -773,7 +784,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
                     <div className="flex flex-wrap">
                       <span className="font-bold text-teal-300 mr-2">References:</span>
                       <div className="flex flex-col gap-1">
-                        {alert.reference.split('\n').map((ref, refIdx) => (
+                        {alert.reference.split('\n').map((ref: string, refIdx: number) => (
                           <span key={refIdx} className="text-blue-300 break-all">{ref}</span>
                         ))}
                       </div>
@@ -783,8 +794,8 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
               )}
             </div>
           );
-        })
-      )}
+        });
+      })()}
     </div>
   </div>
 </div>
@@ -950,18 +961,94 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
 
 
 
-      {/* Timeouts */}
+      {/* Failed Tests (Actual Issues) */}
       <div className="modal-grid-item col-span-2">
-        <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Timeouts</div>
-        <div className="modal-grid-value text-primary flex flex-wrap gap-2 min-h-[1.5rem]">
-          {subdomain.mxtoolbox?.Timeouts?.length ? (
-            subdomain.mxtoolbox.Timeouts.map((msg, i) => (
+        <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Failed Tests</div>
+        <div className="modal-grid-value text-primary flex flex-col gap-2">
+          {subdomain.mxtoolbox?.Failed?.length ? (
+            subdomain.mxtoolbox.Failed.map((failure, i) => (
+              <div
+                key={i}
+                className="p-3 bg-red-900/20 border border-red-500/30 rounded-lg"
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <AlertTriangle className="w-4 h-4 text-red-400" />
+                  <span className="text-sm font-semibold text-red-300">{failure.Name}</span>
+                </div>
+                {failure.Info && (
+                  <p className="text-xs text-gray-400 ml-6">{failure.Info}</p>
+                )}
+              </div>
+            ))
+          ) : (
+            <span className="text-green-400">All tests passed ✓</span>
+          )}
+        </div>
+      </div>
+
+      {/* Passed Tests */}
+      <div className="modal-grid-item col-span-2">
+        <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Passed Tests</div>
+        <div className="modal-grid-value text-primary flex flex-wrap gap-2">
+          {subdomain.mxtoolbox?.Passed?.length ? (
+            subdomain.mxtoolbox.Passed.map((test, i) => (
               <span
                 key={i}
-                className="px-2 py-1 text-xs rounded-full bg-yellow-500/20 text-yellow-300 border border-yellow-500/30"
+                className="px-2 py-1 text-xs rounded-full bg-green-500/20 text-green-300 border border-green-500/30"
               >
-                {msg.Name}
+                {test.Name}
               </span>
+            ))
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </div>
+      </div>
+
+      {/* Actual Timeouts/Connection Issues */}
+      <div className="modal-grid-item col-span-2">
+        <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Connection Issues</div>
+        <div className="modal-grid-value text-primary flex flex-wrap gap-2">
+          {subdomain.mxtoolbox?.ActualTimeouts?.length ? (
+            subdomain.mxtoolbox.ActualTimeouts.map((issue, i) => (
+              <div
+                key={i}
+                className="p-2 bg-yellow-900/20 border border-yellow-500/30 rounded-lg text-sm"
+              >
+                <span className="text-yellow-300">{issue.Name}</span>
+              </div>
+            ))
+          ) : (
+            <span className="text-green-400">No connection issues ✓</span>
+          )}
+        </div>
+      </div>
+
+      {/* DNS Lookup Transcript */}
+      <div className="modal-grid-item col-span-2">
+        <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">DNS Lookup Transcript</div>
+        <div className="modal-grid-value text-primary flex flex-col gap-2">
+          {subdomain.mxtoolbox?.Transcript?.length ? (
+            subdomain.mxtoolbox.Transcript.map((step, i) => (
+              <div
+                key={i}
+                className="p-3 bg-gray-900/50 border border-gray-700 rounded-lg font-mono text-xs"
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-purple-400">Depth {step.Depth}</span>
+                  <span className="text-gray-500">→</span>
+                  <span className="text-teal-300">{step.ServerName}</span>
+                  <span className="text-gray-400">({step.ServerIP})</span>
+                </div>
+                <div className="ml-4 space-y-1">
+                  <div><span className="text-gray-500">Auth:</span> <span className="text-cyan-300">{step.Authoritative}</span></div>
+                  <div><span className="text-gray-500">Time:</span> <span className="text-cyan-300">{step.ElapsedTime}</span></div>
+                  <div><span className="text-gray-500">Result:</span> <span className="text-green-300">{step.Result}</span></div>
+                  {step.Answers && (
+                    <div className="text-gray-400 text-xs mt-1 break-all">{step.Answers}</div>
+                  )}
+                </div>
+              </div>
             ))
           ) : (
             <span className="text-muted-foreground">—</span>

@@ -6,12 +6,15 @@ export default function OTPVerify() {
   const location = useLocation();
   const navigate = useNavigate();
   const email = location.state?.email || '';
+  const flow = location.state?.flow || 'verify';
 
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [error, setError] = useState('');
   const [isResending, setIsResending] = useState(false);
   const [countdown, setCountdown] = useState(60);
   const [isLoading, setIsLoading] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   // Countdown timer for resend OTP
   useEffect(() => {
     if (countdown > 0) {
@@ -46,7 +49,7 @@ export default function OTPVerify() {
 
 
 
-const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
   e.preventDefault();
   setError('');
 
@@ -56,43 +59,67 @@ const handleSubmit = async (e: React.FormEvent) => {
     return;
   }
 
-  try {
-    setIsLoading(true);
-    const response = await fetch('http://localhost:5000/auth/verify-otp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include', // ✅ ensure cookie comes back
-      body: JSON.stringify({ email, otp: otpValue }),
-    });
+    // If this flow is password reset, require new password
+    if (flow === 'reset') {
+      if (!newPassword || newPassword.length < 6) {
+        setError('New password must be at least 6 characters');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setError('Passwords do not match');
+        return;
+      }
+    }
 
-    const text = await response.text();
-    let data;
     try {
-      data = JSON.parse(text);
-    } catch {
-      throw new Error('Unexpected server response');
-    }
+      setIsLoading(true);
 
-    if (!response.ok) {
-      throw new Error(data.error || 'OTP verification failed.');
-    }
+      if (flow === 'reset') {
+        // Call reset-password with otp and new password
+        const res = await fetch('http://localhost:5000/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, otp: otpValue, new_password: newPassword }),
+        });
 
-    // ✅ IMMEDIATELY fetch /auth/me to update AuthContext
-    const meResponse = await fetch('http://localhost:5000/auth/me', {
-      credentials: 'include',
-    });
-    if (meResponse.ok) {
-      const me = await meResponse.json();
-      setUser({ email: me.email, organization: me.organization });
-    }
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch { throw new Error('Unexpected server response'); }
+        if (!res.ok) throw new Error(data.error || 'Password reset failed.');
 
-    // ✅ THEN navigate to dashboard
-    navigate('/verification-success');
-    setIsLoading(false);
-  } catch (err: any) {
+        // On success, navigate to login
+        navigate('/login');
+        setIsLoading(false);
+        return;
+      }
+
+      // Default: normal verify-otp flow
+      const response = await fetch('http://localhost:5000/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include', // ensure cookie comes back
+        body: JSON.stringify({ email, otp: otpValue }),
+      });
+
+      const text = await response.text();
+      let data;
+      try { data = JSON.parse(text); } catch { throw new Error('Unexpected server response'); }
+
+      if (!response.ok) throw new Error(data.error || 'OTP verification failed.');
+
+      // Update AuthContext
+      const meResponse = await fetch('http://localhost:5000/auth/me', { credentials: 'include' });
+      if (meResponse.ok) {
+        const me = await meResponse.json();
+        setUser({ email: me.email, organization: me.organization });
+      }
+
+      navigate('/verification-success');
       setIsLoading(false);
-    setError(err.message || 'OTP verification failed.');
-  }
+    } catch (err: any) {
+      setIsLoading(false);
+      setError(err.message || (flow === 'reset' ? 'Password reset failed.' : 'OTP verification failed.'));
+    }
 };
 
 
@@ -103,8 +130,16 @@ const handleSubmit = async (e: React.FormEvent) => {
     setIsResending(true);
     try {
       console.log('Resending OTP...');
-      // TODO: Call your backend endpoint to resend OTP here
-      // Example: await fetch('/auth/resend-otp', { ... })
+      // Call backend to resend OTP
+      const res = await fetch('http://localhost:5000/auth/resend-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to resend OTP');
+
       setCountdown(60);
       setError('');
     } catch {
@@ -177,6 +212,26 @@ const handleSubmit = async (e: React.FormEvent) => {
               ))}
             </div>
 
+            {/* Show new password fields for reset flow */}
+            {flow === 'reset' && (
+              <div className="space-y-3">
+                <input
+                  type="password"
+                  placeholder="New password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full p-3 rounded bg-white/10 text-white"
+                />
+                <input
+                  type="password"
+                  placeholder="Confirm new password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full p-3 rounded bg-white/10 text-white"
+                />
+              </div>
+            )}
+
             {/* <button
               type="submit"
               className="w-full py-3 rounded-lg bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 hover:from-purple-700 hover:via-fuchsia-700 hover:to-pink-700 text-white font-semibold shadow-lg transform hover:scale-105 transition-all duration-300"
@@ -215,7 +270,7 @@ const handleSubmit = async (e: React.FormEvent) => {
                   Verifying...
                 </span>
               ) : (
-                'Verify OTP'
+                flow === 'reset' ? 'Reset Password' : 'Verify OTP'
               )}
             </button>
           </form>

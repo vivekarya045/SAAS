@@ -15,6 +15,7 @@ import { HeroSection } from './components/HeroSection'
 import { Terminal } from './components/terminal/Terminal'
 import { Login } from './components/auth/Login'
 import { Register } from './components/auth/Register'
+import ForgotPassword from './components/auth/ForgotPassword'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { VerificationSuccess } from './components/auth/VerificationPage'
 import VerifyOtp from './components/auth/verify-otp'
@@ -284,6 +285,7 @@ function App() {
             {/* Public Routes */}
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/verify-otp" element={<VerifyOtp />} />
             
             {/* Protected Routes */}

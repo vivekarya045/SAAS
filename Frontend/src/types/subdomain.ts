@@ -157,6 +157,12 @@ export interface Subdomain {
     sha256?: string;
   };
   
+  // TLS version extracted from HTTPx (top-level for easy access)
+  tls_version?: string;
+  
+  // Open ports (top-level for easy access)
+  open_ports?: number[];
+  
   // Nested httpx object (Subfinder format)
   httpx?: {
     httpx_title?: string;
@@ -208,6 +214,30 @@ export interface Subdomain {
     ReportingNameServer?: string;
     isEndpoint?: boolean;
     isEmptySubDomain?: boolean;
+    Failed?: Array<{
+      ID: number;
+      Name: string;
+      Info: string;
+      Url: string | null;
+      PublicDescription: string | null;
+      IsExcludedByUser: boolean;
+    }>;
+    Passed?: Array<{
+      ID: number;
+      Name: string;
+      Info?: string;
+      Url?: string | null;
+      PublicDescription?: string | null;
+      IsExcludedByUser?: boolean;
+    }>;
+    ActualTimeouts?: Array<{
+      ID: number;
+      Name: string;
+      Info: string;
+      Url: string | null;
+      PublicDescription: string | null;
+      IsExcludedByUser: boolean;
+    }>;
     Timeouts?: Array<{
       ID: number;
       Name: string;
@@ -220,6 +250,17 @@ export interface Subdomain {
       Name: string;
       Info: string;
       AdditionalInfo?: any[];
+    }>;
+    Transcript?: Array<{
+      TimeStamp?: string;
+      Depth?: string;
+      ServerName?: string;
+      ServerIP?: string;
+      Authoritative?: string;
+      ElapsedTime?: string;
+      Result?: string;
+      Question?: string;
+      Answers?: string;
     }>;
     Information?: Array<{
       Type: string;

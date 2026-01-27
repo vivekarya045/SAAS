@@ -744,6 +744,57 @@ def verify_otp():
     return resp, 200
 
 
+@app.route('/auth/resend-otp', methods=['POST'])
+def resend_otp():
+    """Regenerate OTP for an existing user and send it via email (or auto-verify if SMTP not configured)."""
+    data = request.get_json()
+    email = data.get('email') if data else None
+
+    if not email:
+        return jsonify({'error': 'Email is required'}), 400
+
+    user = User.find_by_email(email)
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
+
+    # Generate new OTP and save (always allow resend regardless of verified state)
+    otp = user.set_otp()
+    app.logger.info(f'OTP regenerated for {email}: {otp}')
+
+    sender = app.config.get('MAIL_USERNAME') or os.getenv('MAIL_USERNAME') or 'no-reply@example.com'
+    msg = Message('Verify your email', sender=sender, recipients=[email])
+    msg.body = f'Your OTP is: {otp}. It expires in 10 minutes.'
+    msg.html = render_template('email/verification.html', otp=otp)
+
+    mail_user = app.config.get('MAIL_USERNAME') or os.getenv('MAIL_USERNAME')
+    mail_pass = app.config.get('MAIL_PASSWORD') or os.getenv('MAIL_PASSWORD')
+
+    email_sent = False
+    if not mail_user or not mail_pass:
+        # In dev mode (no SMTP) return the OTP so frontend can use it
+        app.logger.warning('SMTP credentials not configured; returning OTP in response for %s', email)
+        email_sent = False
+    else:
+        try:
+            app.logger.info(f'Sending OTP email to {email} via {mail_user}')
+            mail.send(msg)
+            app.logger.info(f'OTP email sent successfully to {email}')
+            email_sent = True
+        except Exception as e:
+            app.logger.exception(f'Failed to send verification email to {email}: %s', e)
+            return jsonify({
+                'error': 'Failed to send verification email. Please check email configuration.',
+                'details': str(e)
+            }), 500
+    # Return response (include otp in dev-mode when email not sent)
+    return jsonify({
+        'message': 'OTP resent successfully. Check your email.' if email_sent else 'OTP regenerated (dev-mode).',
+        'email_sent': email_sent,
+        'otp': None if email_sent else otp,
+        'user': user.to_dict()
+    }), 200
+
+
 
 @app.route('/auth/logout', methods=['POST'])
 def logout():
@@ -751,6 +802,7 @@ def logout():
     # âœ… Clear the cookie
     unset_jwt_cookies(resp)
     return resp, 200
+
 
 @app.route('/auth/me', methods=['GET'])
 @jwt_required()
@@ -788,6 +840,8 @@ def change_password():
     current_password = data.get('currentPassword')
     new_password = data.get('newPassword')
     
+
+
     if not current_password or not new_password:
         return jsonify({'error': 'Current password and new password are required'}), 400
     
@@ -801,6 +855,79 @@ def change_password():
     user.update()  # Use the model's update method instead of direct collection access
     
     return jsonify({'message': 'Password changed successfully'}), 200
+
+
+@app.route('/auth/forgot-password', methods=['POST'])
+def forgot_password():
+    data = request.get_json()
+    email = data.get('email') if data else None
+
+    if not email:
+        return jsonify({'error': 'Email is required'}), 400
+
+    user = User.find_by_email(email)
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
+
+    # Generate a 6-digit OTP and save (so frontend verify-OTP works)
+    otp = user.set_otp()
+    app.logger.info(f'Password reset OTP generated for {email}: {otp}')
+
+    sender = app.config.get('MAIL_USERNAME') or os.getenv('MAIL_USERNAME') or 'no-reply@example.com'
+    msg = Message('Password reset', sender=sender, recipients=[email])
+    reset_text = f'Your password reset code is: {otp}. It expires in 10 minutes.'
+    msg.body = reset_text
+    msg.html = render_template('email/verification.html', otp=otp)
+
+    mail_user = app.config.get('MAIL_USERNAME') or os.getenv('MAIL_USERNAME')
+    mail_pass = app.config.get('MAIL_PASSWORD') or os.getenv('MAIL_PASSWORD')
+
+    if not mail_user or not mail_pass:
+        app.logger.warning('SMTP credentials not configured; returning OTP in response for %s', email)
+        return jsonify({'message': 'Reset OTP generated (dev mode)', 'otp': otp}), 200
+    else:
+        try:
+            mail.send(msg)
+            app.logger.info(f'Password reset email sent successfully to {email}')
+            return jsonify({'message': 'Password reset email sent'}), 200
+        except Exception as e:
+            app.logger.exception(f'Failed to send password reset email to {email}: %s', e)
+            return jsonify({'error': 'Failed to send password reset email', 'details': str(e)}), 500
+
+
+@app.route('/auth/reset-password', methods=['POST'])
+def reset_password():
+    data = request.get_json()
+    email = data.get('email') if data else None
+    token = data.get('token') if data else None
+    otp = data.get('otp') if data else None
+    new_password = data.get('new_password') if data else None
+
+    # Require email and new_password and at least one of token or otp
+    if not email or not new_password or (not token and not otp):
+        return jsonify({'error': 'Email, new_password and either token or otp are required'}), 400
+
+    user = User.find_by_email(email)
+    if not user:
+        return jsonify({'error': 'User not found'}), 404
+
+    # Support either reset token (long) OR short OTP (6-digit) flows
+    if token:
+        ok, msg = user.verify_reset_token(token)
+        if not ok:
+            return jsonify({'error': msg}), 400
+    elif otp:
+        ok, msg = user.verify_otp(otp)
+        if not ok:
+            return jsonify({'error': msg}), 400
+    else:
+        return jsonify({'error': 'Either token or otp is required'}), 400
+
+    # Update password and clear any reset/otp state
+    user.set_password(new_password)
+    user.clear_reset_token()
+    app.logger.info(f'Password reset successful for {email}')
+    return jsonify({'message': 'Password updated successfully'}), 200
 
 @app.route("/test")
 @jwt_required()

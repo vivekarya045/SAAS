@@ -382,7 +382,31 @@ def get_mxtoolbox_data(domain, api_key):
         url = f"https://api.mxtoolbox.com/api/v1/lookup/dns/{domain}?authorization={api_key}"
         response = requests.get(url)
         if response.status_code == 200:
-            return response.json()
+            data = response.json()
+            
+            # Parse and clean the MXToolbox response
+            parsed_data = {
+                "TimeRecorded": data.get("TimeRecorded"),
+                "TimeToComplete": data.get("TimeToComplete"),
+                "ReportingNameServer": data.get("ReportingNameServer"),
+                "Warnings": data.get("Warnings", []),  # Actual warnings (usually empty if no issues)
+                "Failed": data.get("Failed", []),  # Actual failures/errors
+                "Passed": data.get("Passed", []),  # Tests that passed
+                "Information": data.get("Information", []),  # DNS record information
+                "Transcript": data.get("Transcript", []),  # DNS lookup transcript
+                "RelatedLookups": [
+                    {"Name": lookup.get("Name"), "Url": lookup.get("URL")}
+                    for lookup in data.get("RelatedLookups", [])
+                ],
+                # Note: 'Timeouts' in MXToolbox API are test definitions, not actual timeout events
+                # Only include if there are actual timeout-related issues in Failed/Warnings
+                "ActualTimeouts": [
+                    item for item in (data.get("Failed", []) + data.get("Warnings", []))
+                    if "timeout" in item.get("Name", "").lower() or "responding" in item.get("Name", "").lower()
+                ]
+            }
+            
+            return parsed_data
         else:
             return {"error": True, "status": response.status_code, "message": response.text}
     except Exception as e:
@@ -488,45 +512,13 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
         
         retry_count += 1
 
-    # If still no results, try fallback DNS enumeration
+    # If still no results, return base domain only (no fake subdomain testing)
     if not results or (isinstance(results, dict) and results.get('domain') == domain and len([k for k in results.keys() if results.get(k)]) == 1):
-        msg = "📍 Knockpy found no subdomains; using fallback DNS enumeration on common subdomains..."
-        yield log(msg, level="info")
+        msg = f"⚠️ Knockpy found no subdomains; returning base domain: {domain}"
+        yield log(msg, level="warn")
         print(msg)
-        
-        # Use basic DNS lookups for common subdomains
-        try:
-            common_subs = ['www', 'mail', 'ftp', 'localhost', 'webmail', 'smtp', 'admin', 'api', 'staging', 'dev', 'test']
-            subdomain_results = []
-            for sub in common_subs:
-                test_domain = f"{sub}.{domain}"
-                try:
-                    import socket
-                    ip = socket.gethostbyname(test_domain)
-                    subdomain_results.append({"domain": test_domain, "ip": [ip]})
-                    yield log(f"✅ Found via fallback: {test_domain} -> {ip}", level="info")
-                except socket.gaierror:
-                    pass  # Domain doesn't resolve
-                except Exception:
-                    pass
-            
-            if subdomain_results:
-                msg = f"📍 Fallback DNS found {len(subdomain_results)} subdomains"
-                yield log(msg, level="info")
-                print(msg)
-                results = subdomain_results
-            else:
-                # At least return the base domain
-                msg = f"⚠️ No subdomains found; returning base domain only"
-                yield log(msg, level="warn")
-                print(msg)
-                results = [{"domain": domain, "ip": []}]
-        except Exception as fallback_err:
-            msg = f"❌ Fallback DNS also failed: {str(fallback_err)[:100]}"
-            yield log(msg, level="error")
-            print(msg)
-            # Return base domain as last resort
-            results = [{"domain": domain}]
+        # Only return the actual base domain that was scanned, don't create fake subdomains
+        results = [{"domain": domain, "ip": []}]
 
     # Normalize results to always be a list
     if isinstance(results, dict):
@@ -546,7 +538,7 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
     results = [r for r in results if r and r.get("domain")]
     
     if not results:
-        msg = "⚠️ No usable results after all attempts"
+        msg = "⚠️ No subdomains found by Knockpy"
         yield log(msg, level="warn")
         print(msg)
         return
@@ -633,8 +625,8 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
         print("⚠️  ZAP_ENABLED=false in .env - skipping vulnerability scanning")
         yield log(f"⚠️  ZAP is disabled in .env - skipping active vulnerability scanning", level="warn")
 
-    # ✅ SECOND: Enrich results with DNSx/HTTPx (background task, doesn't block initial save)
-    msg = f"🔄 Starting enrichment of {len(results)} subdomains with DNSx/HTTPx/SSL..."
+    # ✅ SECOND: Enrich results with DNSx/HTTPx/MXToolbox/DNSDumpster (background task, doesn't block initial save)
+    msg = f"🔄 Starting enrichment of {len(results)} subdomains with DNSx/HTTPx/SSL/MXToolbox/DNSDumpster/WhatWeb..."
     print(msg)
     yield log(msg, level="info")
     
@@ -645,6 +637,9 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
             message = f"[{idx+1}/{len(results)}] ▶️ Enriching: {subdomain}"
             print(message)
             yield log(message, level="info")
+            
+            # ✅ Record scan start time
+            scan_start = datetime.datetime.now(IST)
             
             # ✅ 0. Ensure subdomain field exists for frontend compatibility
             # Knockpy stores in "domain", Subfinder stores in "subdomain"
@@ -687,9 +682,19 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
                 # Map HTTPx fields to standardized format (matching subfinder output)
                 for k, v in httpx_data.items():
                     if k == "tls" and isinstance(v, dict):
-                        # Flatten TLS fields
+                        # Flatten TLS fields and extract version
                         for subk, subv in v.items():
                             entry[f"httpx_tls_{subk}"] = subv
+                        # Store TLS version separately for easy access
+                        if "version" in v:
+                            entry["tls_version"] = v["version"]
+                        # Also check cipher for version info (e.g., TLS_AES_128_GCM_SHA256 = TLS 1.3)
+                        elif "cipher" in v:
+                            cipher = v["cipher"]
+                            if "TLS_" in cipher and "_SHA256" in cipher:
+                                entry["tls_version"] = "TLS 1.3"
+                            elif cipher.startswith("TLS_"):
+                                entry["tls_version"] = "TLS 1.2"
                     elif k != "tls":
                         entry[f"httpx_{k}"] = v
 
@@ -705,7 +710,141 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
                 except Exception as ssl_err:
                     yield log(f"⚠️ SSL Error: {str(ssl_err)}", level="warn")
 
-            # ✅ 4. Add scan metadata
+            # ✅ 4. MXToolbox DNS Lookup (provides comprehensive DNS details)
+            if mxtoolbox_api_key:
+                mxtoolbox_msg = f"📡 Running MXToolbox DNS lookup for: {subdomain}"
+                print(f"   {mxtoolbox_msg}")
+                yield log(mxtoolbox_msg, level="info")
+                mxtoolbox_data = get_mxtoolbox_data(subdomain, mxtoolbox_api_key)
+                if mxtoolbox_data.get("error"):
+                    warning = f"⚠️ MXToolbox Failed: {mxtoolbox_data.get('message', 'Unknown error')}"
+                    print(f"   {warning}")
+                    yield log(warning, level="warn")
+                else:
+                    entry["mxtoolbox"] = mxtoolbox_data
+                    success_msg = f"✅ MXToolbox DNS Lookup Success"
+                    print(f"   {success_msg}")
+                    yield log(success_msg, level="info")
+            else:
+                yield log("⚠️ MXToolbox API key not provided, skipping DNS lookup", level="warn")
+
+            # ✅ 5. DNSDumpster Lookup (additional DNS reconnaissance)
+            if dnsdumpster_api_key:
+                dnsdumpster_msg = f"🔎 Running DNSDumpster lookup for: {subdomain}"
+                print(f"   {dnsdumpster_msg}")
+                yield log(dnsdumpster_msg, level="info")
+                dnsdumpster_data = get_dnsdumpster_data(subdomain, dnsdumpster_api_key)
+                if dnsdumpster_data.get("error"):
+                    warning = f"⚠️ DNSDumpster Failed: {dnsdumpster_data.get('message', 'Unknown error')}"
+                    print(f"   {warning}")
+                    yield log(warning, level="warn")
+                else:
+                    entry["dnsdumpster"] = dnsdumpster_data
+                    success_msg = f"✅ DNSDumpster Lookup Success"
+                    print(f"   {success_msg}")
+                    yield log(success_msg, level="info")
+            else:
+                yield log("⚠️ DNSDumpster API key not provided, skipping lookup", level="warn")
+
+            # ✅ 6. WhatWeb Technology Fingerprinting
+            whatweb_msg = f"🕵️ Running WhatWeb fingerprint for: {subdomain}"
+            print(f"   {whatweb_msg}")
+            yield log(whatweb_msg, level="info")
+            whatweb_data = run_whatweb_scan(subdomain)
+            if whatweb_data.get("error"):
+                warning = f"⚠️ WhatWeb Failed: {whatweb_data['error']}"
+                print(f"   {warning}")
+                yield log(warning, level="warn")
+            else:
+                entry["whatweb"] = whatweb_data
+                success_msg = f"✅ WhatWeb Fingerprint Success"
+                print(f"   {success_msg}")
+                yield log(success_msg, level="info")
+
+            # ✅ 7. Nmap Port Scanning
+            from nmap import run_single_nmap_scan
+            nmap_msg = f"🔍 Running Nmap port scan for: {subdomain}"
+            print(f"   {nmap_msg}")
+            yield log(nmap_msg, level="info")
+            nmap_data = run_single_nmap_scan(subdomain)
+            if nmap_data.get("error"):
+                warning = f"⚠️ Nmap Failed: {nmap_data['error']}"
+                print(f"   {warning}")
+                yield log(warning, level="warn")
+            else:
+                entry["nmap"] = nmap_data
+                # Extract open ports to top-level for easy access
+                entry["open_ports"] = nmap_data.get("open_ports", [])
+                ports_found = len(entry["open_ports"])
+                success_msg = f"✅ Nmap found {ports_found} open ports"
+                print(f"   {success_msg}")
+                yield log(success_msg, level="info")
+
+            # ✅ 8. ZAP Security Scanning (only if ZAP is available)
+            if zap:
+                from zap import run_single_zap_scan
+                zap_msg = f"🔐 Running ZAP security scan for: {subdomain}"
+                print(f"   {zap_msg}")
+                yield log(zap_msg, level="info")
+                zap_data = run_single_zap_scan(subdomain)
+                if zap_data.get("error"):
+                    warning = f"⚠️ ZAP Scan Failed: {zap_data['error']}"
+                    print(f"   {warning}")
+                    yield log(warning, level="warn")
+                else:
+                    entry["zap"] = zap_data
+                    alerts_count = len(zap_data.get("alerts", []))
+                    if alerts_count > 0:
+                        success_msg = f"⚠️ ZAP found {alerts_count} security alerts"
+                        print(f"   {success_msg}")
+                        yield log(success_msg, level="warn")
+                    else:
+                        success_msg = f"✅ ZAP scan complete - No vulnerabilities found"
+                        print(f"   {success_msg}")
+                        yield log(success_msg, level="info")
+            else:
+                yield log("⚠️ ZAP not available, skipping security scan", level="warn")
+
+            # ✅ 9. Calculate scan duration
+            scan_end = datetime.datetime.now(IST)
+            scan_duration_ms = int((scan_end - scan_start).total_seconds() * 1000)
+            entry["scan_duration_ms"] = scan_duration_ms
+            entry["scan_start_time"] = scan_start.isoformat()
+            entry["scan_end_time"] = scan_end.isoformat()
+
+            # Normalize/flatten important fields for frontend compatibility
+            # Ensure nmap open_ports exists at both nmap.open_ports and top-level open_ports
+            if isinstance(entry.get("nmap"), dict):
+                entry["nmap"]["open_ports"] = entry["nmap"].get("open_ports", entry.get("open_ports", []))
+                entry["open_ports"] = entry.get("open_ports", entry["nmap"].get("open_ports", []))
+
+            # Ensure ZAP alerts are available at a top-level `zap_alerts` key
+            if isinstance(entry.get("zap"), dict):
+                entry["zap_alerts"] = entry["zap"].get("alerts", [])
+            elif entry.get("zap") and isinstance(entry.get("zap"), list):
+                entry["zap_alerts"] = entry.get("zap")
+            else:
+                entry["zap_alerts"] = entry.get("zap_alerts", [])
+
+            # Ensure tls_version is set (try multiple fallbacks)
+            if not entry.get("tls_version"):
+                if entry.get("httpx_tls_version"):
+                    entry["tls_version"] = entry.get("httpx_tls_version")
+                elif entry.get("httpx_tls_cipher"):
+                    cipher = entry.get("httpx_tls_cipher")
+                    if isinstance(cipher, str):
+                        if "TLS_" in cipher and "_SHA256" in cipher:
+                            entry["tls_version"] = "TLS 1.3"
+                        elif cipher.startswith("TLS_"):
+                            entry["tls_version"] = "TLS 1.2"
+                elif entry.get("cert_details") and isinstance(entry["cert_details"], dict):
+                    raw = entry["cert_details"].get("full_raw")
+                    if isinstance(raw, dict):
+                        ver = raw.get("version")
+                        if ver:
+                            entry["tls_version"] = f"TLS {ver}"
+
+            # ✅ 8. Add scan metadata
             entry["scan_id"] = scan_id
             entry["scanned_at"] = datetime.datetime.now(IST).isoformat()
             

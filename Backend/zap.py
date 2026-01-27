@@ -1,12 +1,13 @@
 import re
 import time
+import os
 from zapv2 import ZAPv2
 
 # -----------------------------------------------
-# ZAP CONFIG
-ZAP_ADDRESS = '127.0.0.1'
-ZAP_PORT = '8080'
-ZAP_API_KEY = 'dvigc843ovpnr2ff4t7444vsku'
+# ZAP CONFIG - Use environment variable or detect Docker environment
+ZAP_ADDRESS = os.getenv('ZAP_ADDRESS', 'zap' if os.path.exists('/.dockerenv') else '127.0.0.1')
+ZAP_PORT = os.getenv('ZAP_PORT', '8080')
+ZAP_API_KEY = os.getenv('ZAP_API_KEY', 'dvigc843ovpnr2ff4t7444vsku')
 
 # -----------------------------------------------
 # Helpers

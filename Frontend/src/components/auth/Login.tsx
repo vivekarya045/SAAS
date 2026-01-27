@@ -92,7 +92,7 @@ const [isLoading, setIsLoading] = useState(false);
               <label className="flex items-center text-purple-200">
                 <input type="checkbox" className="mr-2" /> Remember me
               </label>
-              <a href="#" className="text-purple-400 hover:underline">Forgot password?</a>
+              <Link to="/forgot-password" className="text-purple-400 hover:underline">Forgot password?</Link>
             </div>
 
             {/* <button

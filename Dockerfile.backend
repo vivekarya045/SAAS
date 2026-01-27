@@ -55,7 +55,7 @@ RUN pip uninstall -y bson
 RUN pip install --no-cache-dir --default-timeout=1000 -r requirements.txt || pip install --no-cache-dir --default-timeout=1000 -r requirements.txt
 
 # ✅ Automatically download all security tools using tool_manager
-RUN mkdir -p /app/tools && python init_tools.py || echo "Tool installation will happen on first scan"
+RUN mkdir -p /app/tools && python init_tools.py
 
 # Set environment for Flask and tools
 ENV FLASK_APP=main.py

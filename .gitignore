@@ -28,6 +28,13 @@ celerybeat-schedule.dir
 *.exe
 *.so
 *.dll
+
+# Security scanning tools (auto-downloaded by download_tools.sh)
+Backend/tools/subfinder
+Backend/tools/dnsx
+Backend/tools/httpx
+Backend/tools/nuclei
+Backend/tools/ffuf
 # Virtualenv
 env/
 .venv/

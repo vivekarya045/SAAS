@@ -2,16 +2,13 @@ FROM node:20
 
 WORKDIR /app
 
-COPY Frontend/ /app
+COPY Frontend/package*.json ./
 
 RUN npm install
 
-# 🔥 Vite build skips TS type checking by default
-RUN npm run build
-
-RUN npm install -g serve
+COPY Frontend/ .
 
 EXPOSE 5173
 
-# 🔁 Serve the built app on port 5173 so Docker maps to localhost:5173
-CMD ["serve", "-s", "dist", "-l", "5173", "--single"]
+# 🔥 Dev mode with hot reload - changes will reflect automatically
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]

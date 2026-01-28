@@ -105,6 +105,7 @@ class User:
         users_collection.update_one(
             {'_id': self._id},
             {'$set': {
+                'password_hash': self.password_hash,
                 'name': self.name,
                 'last_login': self.last_login,
                 'is_verified': self.is_verified,

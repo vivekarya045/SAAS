@@ -11,10 +11,16 @@ interface SubdomainCardProps {
 
 export function SubdomainCard({ subdomain, onSelect }: SubdomainCardProps) {
   const [showDetails, setShowDetails] = useState(false);
+  const ips = Array.isArray(subdomain.ip) ? subdomain.ip : [];
 
   const getBorderColorClass = () => {
-    const statuses = [subdomain.http?.[0], subdomain.https?.[0]];
-    const hasValidSSL = subdomain.cert?.[0];
+    const statuses = [subdomain.http?.[0], subdomain.https?.[0]].filter(
+      (v): v is number => typeof v === 'number' && !Number.isNaN(v)
+    );
+    const hasValidSSL = Boolean(subdomain.cert?.[0]);
+
+    // If we have no HTTP status info yet, keep border neutral (red is too noisy)
+    if (statuses.length === 0) return 'border border-white/10';
 
     if (statuses.every(code => code >= 200 && code < 300) && hasValidSSL) {
       return 'border-2 border-emerald-400';
@@ -29,8 +35,11 @@ export function SubdomainCard({ subdomain, onSelect }: SubdomainCardProps) {
     return status ? <ShieldCheck className="text-green-500" size={16} /> : <ShieldX className="text-red-500" size={16} />;
   };
 
-  const getHTTPStatus = (http: [number, string, null]) => {
-    const status = http[0];
+  const getHTTPStatus = (http?: [number, string, null] | [number, null | string, string] | null) => {
+    const status = http?.[0];
+    if (typeof status !== 'number' || Number.isNaN(status)) {
+      return <CircleDot className="text-zinc-500" size={16} />;
+    }
     if (status >= 200 && status < 300) return <CircleDot className="text-green-500" size={16} />;
     if (status >= 300 && status < 400) return <CircleDot className="text-yellow-500" size={16} />;
     return <CircleDot className="text-red-500" size={16} />;
@@ -80,14 +89,14 @@ export function SubdomainCard({ subdomain, onSelect }: SubdomainCardProps) {
                 <span className="text-sm">IP Addresses</span>
               </div>
               <div className="flex flex-wrap gap-2 overflow-x-auto">
-                {subdomain.ip.length > 0 && (
+                {ips.length > 0 && (
                   <span className="px-3 py-1 text-xs rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 break-all">
-                    {subdomain.ip[0]}
+                    {ips[0]}
                   </span>
                 )}
-                {subdomain.ip.length > 1 && (
+                {ips.length > 1 && (
                   <span className="px-3 py-1 text-xs rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                    +{subdomain.ip.length - 1} more
+                    +{ips.length - 1} more
                   </span>
                 )}
               </div>
@@ -100,7 +109,7 @@ export function SubdomainCard({ subdomain, onSelect }: SubdomainCardProps) {
                 <span className="text-sm">SSL Status</span>
               </div>
               <div className="flex items-center gap-2">
-                {getSSLStatus(subdomain.cert?.[0])}
+                {getSSLStatus(Boolean(subdomain.cert?.[0]))}
                 <span className={`text-sm ${subdomain.cert?.[0] ? 'text-green-300' : 'text-red-300'}`}>
                   {subdomain.cert?.[0] ? 'Valid' : 'Invalid'}
                 </span>

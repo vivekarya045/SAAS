@@ -1000,11 +1000,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
               </span>
             ))
           ) : (
-            <span className="text-gray-400">
-              {subdomain.mxtoolbox?.Failed?.length 
-                ? "No DNS service tests passed (normal for web-only domains)"
-                : "No test results available"}
-            </span>
+            <span className="text-muted-foreground">—</span>
           )}
         </div>
       </div>

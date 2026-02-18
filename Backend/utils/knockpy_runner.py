@@ -546,15 +546,7 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
     yield log(f"✅ Knockpy completed. {len(results)} subdomains found.", level="info")
     print(f"✅ Knockpy completed. {len(results)} subdomains found.")
 
-    try:
-        collection.delete_many({})
-        yield log("🗑️ Cleared existing subdomain records in DB", level="warn")
-        print("🗑️ Cleared existing subdomain records in DB")
-    except Exception as clear_err:
-        err_msg = f"❌ Failed to clear old records: {str(clear_err)}"
-        yield log(err_msg, level="error")
-        print(err_msg)
-        return
+    # Removed deletion of existing subdomain records to preserve previous scan data
 
     # ✅ First: Save raw Knockpy results immediately (don't wait for enrichment)
     # This ensures we have the base data even if enrichment fails

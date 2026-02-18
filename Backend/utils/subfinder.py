@@ -601,14 +601,23 @@ def run_subfinder_dnsx_httpx_stream(domain, collection):
     scan_id = datetime.datetime.now(IST).strftime("%Y%m%d%H%M%S") + "_" + str(uuid.uuid4())
     yield log(f"\U0001F680 Starting subdomain scan session: {scan_id} for {domain}")
 
+
+    # Support custom config and wordlist via environment variables
+    subfinder_args = [subfinder, "-d", domain, "-silent"]
+    subfinder_config = os.environ.get("SUBFINDER_CONFIG")
+    subfinder_wordlist = os.environ.get("SUBFINDER_WORDLIST")
+    if subfinder_config:
+        subfinder_args.extend(["-config", subfinder_config])
+    if subfinder_wordlist:
+        subfinder_args.extend(["-w", subfinder_wordlist])
+
     try:
-        # ✅ Remove shell=True to fix "no input list provided" error
         proc = subprocess.run(
-            [subfinder, "-d", domain, "-silent"],
+            subfinder_args,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            shell=False,  # Fixed: shell=True conflicts with list arguments
+            shell=False,
             timeout=300
         )
 

@@ -1,0 +1,37 @@
+# Example Subfinder config.yaml
+# Place your API keys for premium sources below
+# See: https://github.com/projectdiscovery/subfinder#configuration-file
+
+resolvers:
+  - 1.1.1.1
+  - 8.8.8.8
+
+sources:
+  - alienvault
+  - anubis
+  - bufferover
+  - censys
+  - certspotter
+  - chaos
+  - crtsh
+  - dnsdb
+  - github
+  - intelx
+  - passivetotal
+  - securitytrails
+  - shodan
+  - spyse
+  - threatbook
+  - virustotal
+  - zoomeye
+
+# Example API keys (replace with your own)
+censys:
+  - id: YOUR_CENSYS_ID
+    secret: YOUR_CENSYS_SECRET
+securitytrails:
+  - YOUR_SECURITYTRAILS_KEY
+shodan:
+  - OygcaGSSq46Lg5fZiADAuFxl4OBbn7zm
+virustotal:
+  - 092be01492a7b0f88cdf1fdfbb68f1f3f0abef0152216ee575600151dbacb577

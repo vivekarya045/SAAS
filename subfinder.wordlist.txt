@@ -1,0 +1,11 @@
+# Example custom wordlist for Subfinder
+# Add one subdomain per line
+www
+mail
+ftp
+webmail
+portal
+admin
+api
+vpn
+blog

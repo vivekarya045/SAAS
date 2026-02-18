@@ -8,6 +8,8 @@ services:
       - "5000:5000"
     volumes:
       - ./Backend:/app
+      - ./subfinder.config.yaml:/root/.config/subfinder/config.yaml:ro
+      - ./subfinder.wordlist.txt:/root/.config/subfinder/wordlist.txt:ro
     restart: unless-stopped
     depends_on:
       - mongo
@@ -17,6 +19,8 @@ services:
     environment:
       - MONGO_URI=mongodb://mongo:27017/
       - CELERY_BROKER_URL=redis://redis:6379/0
+      - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
+      - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
 
   frontend:
     build:
@@ -58,6 +62,8 @@ services:
     command: celery -A tasks worker --loglevel=info
     volumes:
       - ./Backend:/app
+      - ./subfinder.config.yaml:/root/.config/subfinder/config.yaml:ro
+      - ./subfinder.wordlist.txt:/root/.config/subfinder/wordlist.txt:ro
     depends_on:
       - redis
       - mongo
@@ -66,6 +72,8 @@ services:
     environment:
       - MONGO_URI=mongodb://mongo:27017/
       - CELERY_BROKER_URL=redis://redis:6379/0
+      - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
+      - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
     restart: unless-stopped
 
   celery-beat:
@@ -76,6 +84,8 @@ services:
     command: celery -A tasks beat --loglevel=info
     volumes:
       - ./Backend:/app
+      - ./subfinder.config.yaml:/root/.config/subfinder/config.yaml:ro
+      - ./subfinder.wordlist.txt:/root/.config/subfinder/wordlist.txt:ro
     depends_on:
       - redis
       - mongo
@@ -85,6 +95,8 @@ services:
     environment:
       - MONGO_URI=mongodb://mongo:27017/
       - CELERY_BROKER_URL=redis://redis:6379/0
+      - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
+      - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
     restart: unless-stopped
 
   zap:

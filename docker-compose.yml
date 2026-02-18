@@ -14,6 +14,7 @@ services:
     depends_on:
       - mongo
       - redis
+      - zap
     env_file:
       - .env
     environment:
@@ -21,6 +22,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
       - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
+      - ZAP_ADDRESS=zap
 
   frontend:
     build:
@@ -74,6 +76,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
       - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
+      - ZAP_ADDRESS=zap
     restart: unless-stopped
 
   celery-beat:
@@ -97,6 +100,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
       - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
+      - ZAP_ADDRESS=zap
     restart: unless-stopped
 
   zap:

@@ -546,7 +546,15 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
     yield log(f"✅ Knockpy completed. {len(results)} subdomains found.", level="info")
     print(f"✅ Knockpy completed. {len(results)} subdomains found.")
 
-    # Removed deletion of existing subdomain records to preserve previous scan data
+    try:
+        collection.delete_many({})
+        yield log("🗑️ Cleared existing subdomain records in DB", level="warn")
+        print("🗑️ Cleared existing subdomain records in DB")
+    except Exception as clear_err:
+        err_msg = f"❌ Failed to clear old records: {str(clear_err)}"
+        yield log(err_msg, level="error")
+        print(err_msg)
+        return
 
     # ✅ First: Save raw Knockpy results immediately (don't wait for enrichment)
     # This ensures we have the base data even if enrichment fails
@@ -587,30 +595,20 @@ def run_knockpy_and_enhance_streaming(domain, collection, mxtoolbox_api_key, dns
     
     zap = None
     if ZAP_ENABLED:
-        # Try multiple addresses: localhost (local dev), host.docker.internal (Docker), zap (Docker service), 127.0.0.1
-        zap_addresses = [os.getenv('ZAP_ADDRESS', 'localhost'), 'host.docker.internal', 'zap', '127.0.0.1']
+        zap_address = os.getenv('ZAP_ADDRESS', 'localhost')
         ZAP_PORT = os.getenv('ZAP_PORT', '8080')
         ZAP_API_KEY = os.getenv('ZAP_API_KEY', '')
-        
-        zap_connected = False
-        for attempt_addr in zap_addresses:
-            try:
-                zap = ZAPv2(apikey=ZAP_API_KEY, proxies={
-                    'http': f'http://{attempt_addr}:{ZAP_PORT}',
-                    'https': f'http://{attempt_addr}:{ZAP_PORT}'
-                })
-                zap_version = zap.core.version
-                print(f"✅ Connected to ZAP at {attempt_addr}:{ZAP_PORT} | Version: {zap_version}")
-                yield log(f"✅ Connected to ZAP at {attempt_addr}:{ZAP_PORT} | Version: {zap_version}", level="info")
-                zap_connected = True
-                break
-            except Exception as zap_err:
-                print(f"⚠️  Cannot reach ZAP at {attempt_addr}:{ZAP_PORT}: {str(zap_err)[:100]}")
-                continue
-        
-        if not zap_connected:
+        try:
+            zap = ZAPv2(apikey=ZAP_API_KEY, proxies={
+                'http': f'http://{zap_address}:{ZAP_PORT}',
+                'https': f'http://{zap_address}:{ZAP_PORT}'
+            })
+            zap_version = zap.core.version
+            print(f"✅ Connected to ZAP at {zap_address}:{ZAP_PORT} | Version: {zap_version}")
+            yield log(f"✅ Connected to ZAP at {zap_address}:{ZAP_PORT} | Version: {zap_version}", level="info")
+        except Exception as zap_err:
             zap = None
-            error_msg = f"❌ ZAP connection failed on all addresses. Please ensure ZAP is running on localhost:8080"
+            error_msg = f"❌ ZAP connection failed at {zap_address}:{ZAP_PORT}: {str(zap_err)[:100]}"
             print(error_msg)
             yield log(error_msg, level="error")
     else:

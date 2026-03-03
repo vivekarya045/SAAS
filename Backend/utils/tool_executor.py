@@ -1,8 +1,7 @@
 import subprocess
-from .automated_tools.testssl_runner import run_testssl_scan# 👈 import your testssl function
 from .automated_tools.nmap_automate import run_nmap_custom
 from .automated_tools.wpscan import run_wpscan_custom
-from .automated_tools.nikto import run_nikto_scan
+# from .automated_tools.nikto import run_nikto_scan  # Commented out - SSL issues
 from .automated_tools.curl import run_curl_scan
 from .automated_tools.dig import run_dig_custom
 from .automated_tools.whatweb import run_whatweb_scan
@@ -47,27 +46,6 @@ def run_dig(command):
 def run_wpscan(command):
     result = run_wpscan_custom(command)
     print(result)
-    return result
-
-def run_nikto(command):
-    print("🧪 Running Nikto...")
-    import re
-    # Extract the URL after -h
-    match = re.search(r"-h\s+(\S+)", command)
-    if match:
-        target_url = match.group(1)
-        result = run_nikto_scan(target_url)
-        return result
-    else:
-        msg = "❌ Could not extract URL from Nikto command."
-        print(msg)
-        return msg
-
-
-def run_testssl(command):
-    print("🔐 Running testssl.sh...")
-    domain = command.strip().split()[-1]  # Extract domain
-    result = run_testssl_scan(domain)  # Call imported custom function
     return result
 
 def run_whatweb(command):
@@ -214,10 +192,6 @@ def run_command(command):
         return run_curl(command)
     elif tool == "wpscan":
         return run_wpscan(command)
-    elif tool == "nikto":
-        return run_nikto(command)
-    elif tool == "testssl.sh":
-        return run_testssl(command)
     elif tool == "dig":
         return run_dig(command)
     elif tool == "whatweb":

@@ -22,8 +22,10 @@ __pycache__/
 *.pyd
 *.pyc
 # Celery
+celerybeat-schedule
 celerybeat-schedule.bak
 celerybeat-schedule.dir
+celerybeat-schedule.dat
 # Executables
 *.exe
 *.so

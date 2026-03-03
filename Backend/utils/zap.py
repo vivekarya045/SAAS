@@ -232,10 +232,13 @@ import time
 import re
 from zapv2 import ZAPv2
 
-def run_zap_scan(domain, zap_api_key='changeme', zap_address='127.0.0.1', zap_port='8080'):
+def run_zap_scan(domain, zap_api_key='changeme', zap_address='127.0.0.1', zap_port=8080):
     """
     Run OWASP ZAP spider and active scan on the given domain (depth=2).
     Returns a dict of alerts or error messages.
+    
+    Note: zap_address should be the ZAP API endpoint, NOT a proxy.
+    For Docker: use '172.17.0.1' (gateway) or actual host IP if ZAP on localhost
     """
 
     # Simple domain validation
@@ -248,15 +251,14 @@ def run_zap_scan(domain, zap_api_key='changeme', zap_address='127.0.0.1', zap_po
     target_url = f"http://{domain}"
 
     try:
-        zap = ZAPv2(
-            apikey=zap_api_key,
-            proxies={
-                'http': f'http://{zap_address}:{zap_port}',
-                'https': f'http://{zap_address}:{zap_port}',
-            }
-        )
+        # Connect to ZAP API Server directly (not as proxy)
+        # Format: http://address:port  
+        zap_base_url = f"http://{zap_address}:{zap_port}"
+        zap = ZAPv2(apikey=zap_api_key, proxies={'http': zap_base_url, 'https': zap_base_url})
 
-        print(f"[ZAP] Connected to ZAP (version: {zap.core.version})")
+        print(f"[ZAP] Connecting to ZAP API at {zap_base_url}...")
+        version = zap.core.version
+        print(f"[ZAP] Connected to ZAP (version: {version})")
     except Exception as e:
         return {"error": f"ZAP connection failed: {e}"}
 

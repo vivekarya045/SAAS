@@ -7,7 +7,6 @@ import { RefreshCw } from "lucide-react";
 import FFUFResultSection from './DirectoryTree';
 import PDFDownloadButton from './PDFDownloadButton'
 import SubfinderPDFDownloadButton from './PDFDownloadSubfinder';
-import { TreeCommandViewer } from "./TreeCommandViewer";
 import { 
   X, 
   Globe, 
@@ -39,14 +38,15 @@ export default function SubdomainDetails({ subdomain, onClose }: SubdomainDetail
   const mapContainer = useRef<HTMLDivElement | null>(null);
   const mapInstance = useRef<mapboxgl.Map | null>(null);
 
-  mapboxgl.accessToken = 'pk.eyJ1IjoicmFodWwxMjM0amkiLCJhIjoiY20xdXFyOWloMDNxbTJqczdwMGYxbDRqeiJ9.vyf3dcUVhcM8a5R_K5VC-A';
+  mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN || '';
   
   useEffect(() => {
     document.body.classList.add('modal-open');
     return () => document.body.classList.remove('modal-open');
   }, []);
 
-  const getStatusIcon = (status: number) => {
+  const getStatusIcon = (status: number | undefined) => {
+    if (!status) return <Circle className="text-gray-500" size={20} />;
     if (status >= 200 && status < 300) return <CheckCircle2 className="text-green-500" size={20} />;
     if (status >= 300 && status < 400) return <AlertCircle className="text-yellow-500" size={20} />;
     return <XCircle className="text-red-500" size={20} />;
@@ -72,7 +72,7 @@ export default function SubdomainDetails({ subdomain, onClose }: SubdomainDetail
   };
   const [loading, setLoading] = useState(false);
   const [dirBruteLoading, setDirBruteLoading] = useState(false);
-  const [ffufResults, setFfufResults] = useState<string[]>([]);
+  const [ffufResults, setFfufResults] = useState<any[]>([]);
 
   // Lookup helper: try multiple possible paths for the same logical field
   const lookupField = (paths: string[]) => {
@@ -109,7 +109,7 @@ const handleDirBruteClick = async () => {
 
     const data = await response.json();
     console.log("FFUF scan response:", data);
-    setFfufResults(data.ffuf?.results || []);
+    setFfufResults(data.ffuf?.results || data.ffuf_results || []);
   } catch (error) {
     console.error("Directory Bruteforce Error:", error);
   } finally {
@@ -188,11 +188,12 @@ const getStatusBadge = (status?: number | null) => {
     }
   }, [subdomain]);
   useEffect(() => {
-  if (!subdomain.ffuf?.results?.length) {
+  // Check multiple possible sources for FFUF results
+  const existingFfuf = subdomain.ffuf?.results || (subdomain as any).ffuf_results || [];
+  if (!existingFfuf.length) {
     fetchFfufResults();
   } else {
-    // If another subdomain card is opened, reset local state
-    setFfufResults(subdomain.ffuf.results);
+    setFfufResults(existingFfuf);
   }
 }, [subdomain]);
 
@@ -201,7 +202,7 @@ const fetchFfufResults = async () => {
   try {
     const res = await fetch(`http://127.0.0.1:5000/api/getFfuf_subfinder?subdomain=${subdomain.subdomain}`);
     const data = await res.json();
-    setFfufResults(data.ffuf?.results || []);
+    setFfufResults(data.ffuf?.results || data.ffuf_results || []);
   } catch (err) {
     console.error("Error fetching FFUF results:", err);
   }
@@ -446,7 +447,38 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
       <div className="modal-section-content">
         <div className="modal-grid-item">
           <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Location</div>
-          {/* ✅ Container with reduced height */}
+          
+          {/* ✅ Display Location Text - PROMINENT */}
+          <div className="modal-grid-value text-primary mb-4">
+            {subdomain.location?.city && subdomain.location?.country ? (
+              <div className="bg-gradient-to-r from-cyan-900/50 to-blue-900/50 border border-cyan-500/50 rounded-lg p-4 mb-4">
+                <div className="flex flex-col gap-1">
+                  <span className="text-2xl font-bold text-cyan-300">
+                    📍 {subdomain.location.city}, {subdomain.location.country}
+                  </span>
+                  <span className="text-sm text-gray-300">
+                    IP Address: {subdomain.location.ip}
+                  </span>
+                  {subdomain.location.latitude && subdomain.location.longitude && (
+                    <span className="text-xs text-gray-400">
+                      Coordinates: {subdomain.location.latitude.toFixed(4)}, {subdomain.location.longitude.toFixed(4)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : subdomain.location?.ip ? (
+              <div className="bg-gray-900/50 border border-gray-700 rounded-lg p-4 mb-4">
+                <span className="text-yellow-400">⚠️ IP Only: {subdomain.location.ip}</span>
+                <span className="text-xs text-gray-400 ml-2\">(City/Country data not available)</span>
+              </div>
+            ) : (
+              <div className="bg-red-900/20 border border-red-700 rounded-lg p-4 mb-4">
+                <span className="text-red-400\">❌ Location data not available</span>
+              </div>
+            )}
+          </div>
+          
+          {/* ✅ Map Container */}
           <div
             ref={mapContainer}
             className="rounded border border-[#00FFFF] overflow-hidden"
@@ -512,7 +544,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
                   <div className="modal-grid-value text-primary flex items-center gap-2">
                     {getStatusIcon(subdomain.httpx_status_code)}
                     {getStatusBadge(subdomain.httpx_status_code)}
-                    <span className="text-primary-50">{subdomain.https?.[2]}</span>
+                    <span className="text-primary-50">{subdomain.httpx_webserver || ''}</span>
                   </div>
                 </div>
               </div>
@@ -585,19 +617,29 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     {/* Raw DNS Lines */}
     <div className="modal-grid-item md:col-span-2">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Raw DNS Lines</div>
-      <div className="modal-grid-value text-primary flex flex-wrap gap-2">
-        {Array.isArray(subdomain.dnsx_all) && subdomain.dnsx_all.length > 0 ? (
-          subdomain.dnsx_all.map((line, idx) => (
-            <span
-              key={idx}
-              className="px-3 py-1 bg-pink-500/20 text-pink-200 border border-pink-500/30 rounded-full text-xs"
-            >
-              {line}
-            </span>
-          ))
-        ) : (
-          <span className="text-gray-400 text-sm">N/A</span>
-        )}
+      <div className="modal-grid-value text-primary">
+        {(() => {
+          // Try to get raw DNS lines from multiple sources
+          const rawLines = subdomain.dnsx_raw_resp?.all || 
+                          subdomain.dnsx_all || 
+                          [];
+          
+          if (Array.isArray(rawLines) && rawLines.length > 0) {
+            return (
+              <div className="flex flex-col gap-2">
+                {rawLines.map((line, idx) => (
+                  <div
+                    key={idx}
+                    className="px-3 py-2 bg-gray-900 text-green-400 border border-gray-700 rounded font-mono text-xs whitespace-pre-wrap"
+                  >
+                    {typeof line === 'string' ? line : JSON.stringify(line, null, 2)}
+                  </div>
+                ))}
+              </div>
+            );
+          }
+          return <span className="text-gray-400 text-sm">N/A</span>;
+        })()}
       </div>
     </div>
 
@@ -861,14 +903,34 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     <div className="modal-grid-item md:col-span-2">
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">Fingerprint Hashes</div>
       <div className="modal-grid-value text-primary flex flex-col gap-1">
-        {subdomain.httpx_tls_fingerprint_hash ? (
-          <>
-            <div><span className="font-bold">MD5:</span> {subdomain.httpx_tls_fingerprint_hash.md5 || 'N/A'}</div>
-            <div><span className="font-bold">SHA1:</span> {subdomain.httpx_tls_fingerprint_hash.sha1 || 'N/A'}</div>
-            <div><span className="font-bold">SHA256:</span> {subdomain.httpx_tls_fingerprint_hash.sha256 || 'N/A'}</div>
-          </>
+        {subdomain.httpx_tls_fingerprint_hash && (
+          subdomain.httpx_tls_fingerprint_hash.md5 || 
+          subdomain.httpx_tls_fingerprint_hash.sha1 || 
+          subdomain.httpx_tls_fingerprint_hash.sha256
+        ) ? (
+          <div className="bg-gray-900 p-3 rounded border border-gray-700">
+            <div className="text-xs text-green-400 mb-2">🔐 TLS Certificate Fingerprints:</div>
+            {subdomain.httpx_tls_fingerprint_hash.md5 && (
+              <div className="font-mono text-xs">
+                <span className="font-bold text-cyan-400">MD5:</span> 
+                <span className="text-gray-300 ml-2">{subdomain.httpx_tls_fingerprint_hash.md5}</span>
+              </div>
+            )}
+            {subdomain.httpx_tls_fingerprint_hash.sha1 && (
+              <div className="font-mono text-xs mt-1">
+                <span className="font-bold text-cyan-400">SHA1:</span> 
+                <span className="text-gray-300 ml-2">{subdomain.httpx_tls_fingerprint_hash.sha1}</span>
+              </div>
+            )}
+            {subdomain.httpx_tls_fingerprint_hash.sha256 && (
+              <div className="font-mono text-xs mt-1">
+                <span className="font-bold text-cyan-400">SHA256:</span> 
+                <span className="text-gray-300 ml-2 break-all">{subdomain.httpx_tls_fingerprint_hash.sha256}</span>
+              </div>
+            )}
+          </div>
         ) : (
-          <span className="text-gray-400 text-sm">N/A</span>
+          <span className="text-gray-400 text-sm">No fingerprint data available</span>
         )}
       </div>
     </div>
@@ -887,34 +949,171 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
       <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">
         FFUF Matches
       </div>
-      <div className="modal-grid-value text-primary flex flex-wrap gap-2">
-        {Array.isArray(ffufResults) && ffufResults.length > 0 ? (
-          ffufResults.map((line, idx) => (
-            <span
-              key={idx}
-              className={`px-3 py-1 rounded-full text-xs border
-                ${
-                  line.includes("200")
-                    ? "bg-green-500/20 text-green-200 border-green-500/30"
-                    : line.includes("301")
-                    ? "bg-yellow-500/20 text-yellow-200 border-yellow-500/30"
-                    : "bg-gray-500/20 text-gray-200 border-gray-500/30"
-                }`}
-            >
-              {line}
+      <div className="modal-grid-value text-primary">
+        {(() => {
+          // Check multiple sources for FFUF data
+          const ffufData = ffufResults || 
+                          subdomain.ffuf?.results || 
+                          subdomain.ffuf_results || 
+                          [];
+          
+          if (Array.isArray(ffufData) && ffufData.length > 0) {
+            return (
+              <div className="flex flex-wrap gap-2">
+                {ffufData.map((line, idx) => (
+                  <span
+                    key={idx}
+                    className={`px-3 py-1 rounded-full text-xs border ${
+                      line.includes("200")
+                        ? "bg-green-500/20 text-green-200 border-green-500/30"
+                        : line.includes("301")
+                        ? "bg-yellow-500/20 text-yellow-200 border-yellow-500/30"
+                        : "bg-gray-500/20 text-gray-200 border-gray-500/30"
+                    }`}
+                  >
+                    {line}
+                  </span>
+                ))}
+              </div>
+            );
+          }
+          return (
+            <span className="text-gray-400 text-sm">
+              No directories scanned yet - run Directory Bruteforce to discover hidden paths
             </span>
-          ))
-        ) : (
-          <span className="text-gray-400 text-sm">N/A</span>
-        )}
+          );
+        })()}
       </div>
     </div>
   </div>
 </div> */}
 <FFUFResultSection
   ffufResults={ffufResults}
-  baseUrl={`https://${subdomain.subdomain}`}
+  baseUrl={`${subdomain.httpx_tls_probe_status ? 'https' : 'http'}://${subdomain.subdomain}`}
 />
+
+{/* 🧠 AI RISK ANALYSIS SECTION */}
+<div className="modal-section">
+  <br />
+  <h3 className="modal-section-title text-green-500 text-xl font-bold">
+    &gt;&gt; AI Security Risk Analysis (HexStrike)
+  </h3>
+
+  <div className="modal-section-content">
+    {subdomain.risk_analysis ? (
+      <div className="space-y-4">
+        {/* Risk Score Display */}
+        <div className={`rounded-lg border-2 p-4 ${
+          (subdomain.risk_analysis.risk_score || 0) >= 80
+            ? 'bg-red-500/10 text-red-300 border-red-500/30'
+            : (subdomain.risk_analysis.risk_score || 0) >= 60
+            ? 'bg-orange-500/10 text-orange-300 border-orange-500/30'
+            : (subdomain.risk_analysis.risk_score || 0) >= 40
+            ? 'bg-yellow-500/10 text-yellow-300 border-yellow-500/30'
+            : (subdomain.risk_analysis.risk_score || 0) >= 20
+            ? 'bg-blue-500/10 text-blue-300 border-blue-500/30'
+            : 'bg-green-500/10 text-green-300 border-green-500/30'
+        }`}>
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-sm font-semibold">Risk Score</span>
+            <span className="text-3xl font-bold">{subdomain.risk_analysis.risk_score || 0}/100</span>
+          </div>
+          <div className="w-full bg-slate-700 rounded-full h-3 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-300 ${
+                (subdomain.risk_analysis.risk_score || 0) >= 80
+                  ? 'bg-red-500'
+                  : (subdomain.risk_analysis.risk_score || 0) >= 60
+                  ? 'bg-orange-500'
+                  : (subdomain.risk_analysis.risk_score || 0) >= 40
+                  ? 'bg-yellow-500'
+                  : (subdomain.risk_analysis.risk_score || 0) >= 20
+                  ? 'bg-blue-500'
+                  : 'bg-green-500'
+              }`}
+              style={{ width: `${subdomain.risk_analysis.risk_score || 0}%` }}
+            />
+          </div>
+          <div className="mt-2 flex items-center justify-between">
+            <span className="text-xs opacity-70">Risk Level</span>
+            <span className="text-sm font-bold">
+              {(subdomain.risk_analysis.risk_score || 0) >= 80
+                ? 'CRITICAL'
+                : (subdomain.risk_analysis.risk_score || 0) >= 60
+                ? 'HIGH'
+                : (subdomain.risk_analysis.risk_score || 0) >= 40
+                ? 'MEDIUM'
+                : (subdomain.risk_analysis.risk_score || 0) >= 20
+                ? 'LOW'
+                : 'MINIMAL'}
+            </span>
+          </div>
+        </div>
+
+        {/* AI Summary */}
+        {subdomain.risk_analysis.summary && (
+          <div className="modal-grid-item">
+            <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">AI Summary</div>
+            <div className="modal-grid-value text-primary">
+              <p className="text-sm leading-relaxed">{subdomain.risk_analysis.summary}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Identified Risks */}
+        {subdomain.risk_analysis.identified_risks && subdomain.risk_analysis.identified_risks.length > 0 && (
+          <div className="modal-grid-item">
+            <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">⚠️ Identified Risks</div>
+            <div className="modal-grid-value">
+              <ul className="space-y-2">
+                {subdomain.risk_analysis.identified_risks.map((risk, idx) => (
+                  <li key={idx} className="flex items-start gap-2 text-sm text-red-300">
+                    <span className="text-red-500 shrink-0">•</span>
+                    <span>{risk}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {/* Recommended Fixes */}
+        {subdomain.risk_analysis.recommended_fixes && subdomain.risk_analysis.recommended_fixes.length > 0 && (
+          <div className="modal-grid-item">
+            <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">✅ Recommended Fixes</div>
+            <div className="modal-grid-value">
+              <ul className="space-y-2">
+                {subdomain.risk_analysis.recommended_fixes.map((fix, idx) => (
+                  <li key={idx} className="flex items-start gap-2 text-sm text-green-300">
+                    <span className="text-green-500 shrink-0">✓</span>
+                    <span>{fix}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {/* Analysis Timestamp */}
+        {subdomain.risk_analyzed_at && (
+          <div className="modal-grid-item">
+            <div className="modal-grid-label text-[#BF40BF] text-sm font-mono opacity-70">Analyzed At</div>
+            <div className="modal-grid-value text-primary text-xs opacity-70">
+              {new Date(subdomain.risk_analyzed_at).toLocaleString()}
+            </div>
+          </div>
+        )}
+      </div>
+    ) : (
+      <div className="flex flex-col gap-2 p-4 bg-slate-500/10 border border-slate-500/30 rounded-lg">
+        <span className="text-slate-300 text-sm font-semibold">🛡️ Risk Assessment</span>
+        <span className="text-gray-400 text-xs">
+          No critical risks identified by the automated scan. The subdomain was analyzed using HexStrike AI tools (nuclei, nmap, tlsx, ffuf, etc.).
+        </span>
+      </div>
+    )}
+  </div>
+</div>
 
 <div className="modal-section">
   <br />
@@ -928,15 +1127,28 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
         <div className="modal-grid-label text-[#BF40BF] text-lg font-mono">CVEs</div>
         <div className="modal-grid-value flex flex-wrap gap-2 relative">
           {(() => {
-            const cveList = Array.isArray(subdomain.cohere_cves) && subdomain.cohere_cves.length > 0
-              ? subdomain.cohere_cves
-              : Array.isArray(subdomain.cves) && subdomain.cves.length > 0
-                ? subdomain.cves.map((id) => ({ cve: id, severity: '', desc: '' }))
-                : [];
+            // Check multiple CVE sources: cohere_cves, cves, nuclei_matches, cve_details
+            const cohereCves = Array.isArray(subdomain.cohere_cves) ? subdomain.cohere_cves : [];
+            const simpleCves = Array.isArray(subdomain.cves) ? subdomain.cves.map((id) => ({ cve: id, severity: '', desc: '' })) : [];
+            const nucleiCves = Array.isArray(subdomain.nuclei_matches) 
+              ? subdomain.nuclei_matches
+                  .filter(m => m.template && m.severity)
+                  .map(m => ({ cve: m.template, severity: m.severity, desc: m.info?.description || '' }))
+              : [];
+            const detailedCves = Array.isArray(subdomain.cve_details)
+              ? subdomain.cve_details.map(c => ({ cve: c.cve_id || 'Unknown', severity: c.severity || '', desc: c.description || '' }))
+              : [];
+            
+            const cveList = [...cohereCves, ...simpleCves, ...nucleiCves, ...detailedCves];
 
             if (cveList.length === 0) {
               return (
-                <span className="text-gray-400 text-sm">No CVEs identified - scan may not have included vulnerability detection or no known vulnerabilities found</span>
+                <div className="flex flex-col gap-2">
+                  <span className="text-green-400 text-sm font-semibold">✅ No CVEs identified</span>
+                  <span className="text-gray-400 text-xs">
+                    This is good! Either the scan found no vulnerabilities, or vulnerability detection wasn't included in this scan.
+                  </span>
+                </div>
               );
             }
 
@@ -982,131 +1194,7 @@ const [expandedAlerts, setExpandedAlerts] = useState<Record<number, boolean>>({}
     </div>
   </div>
 </div>
-<div className="modal-section">
-  <h3 className="modal-section-title text-green-500 text-xl font-bold">
-    &gt;&gt; Risk Scoring
-  </h3>
-  <div className="modal-section-content">
-    <div className="bg-black text-green-400 font-mono text-sm p-4 rounded-xl space-y-3">
-
-      {/* Risk Score Line */}
-      <div className="flex items-center flex-wrap gap-2">
-        <span className="text-green-500">*</span>
-        <span>Risk Score:</span>
-        <span className={`px-2 py-0.5 rounded text-black font-bold text-xs
-          ${(subdomain.risk_score ?? 0) >= 8 ? 'bg-red-500' :
-            (subdomain.risk_score ?? 0) >= 5 ? 'bg-yellow-400' :
-            'bg-green-400'}`}>
-          {subdomain.risk_score ?? "N/A"}
-        </span>
-      </div>
-
-      {/* Reason */}
-      <div className="flex items-start gap-2">
-        <span className="text-green-500">*</span>
-        <span>
-          Reason: <span className="text-cyan-300">{subdomain.risk_reason || "Not provided"}</span>
-        </span>
-      </div>
-
-      {/* Suggestions */}
-      <div className="flex items-start gap-2">
-        <span className="text-green-500">*</span>
-        <div>
-          Suggestions:
-          <ul className="list-disc list-inside ml-4 mt-1 text-pink-300 space-y-1">
-            {Array.isArray(subdomain.risk_suggestions) && subdomain.risk_suggestions.length > 0 ? (
-              subdomain.risk_suggestions.map((tip, i) => (
-                <li key={i}>{tip}</li>
-              ))
-            ) : (
-              <li>No suggestions available.</li>
-            )}
-          </ul>
-        </div>
-      </div>
-
-    </div>
-  </div>
 </div>
-{/* === Future Commands Section === */}
-<div className="modal-section">
-  <h3 className="modal-section-title text-blue-400 text-xl font-bold mt-6">
-    &gt;&gt; What to Run Next
-  </h3>
-  <div className="modal-section-content">
-    <div className="bg-black text-blue-300 font-mono text-sm p-4 rounded-xl space-y-3">
-      <div className="flex items-start gap-2">
-        <span className="text-blue-500">*</span>
-        <div>
-          Suggested Commands:
-          <ul className="flex flex-col gap-2 mt-2">
-  {(Array.isArray(subdomain.suggested_commands) && subdomain.suggested_commands.length > 0) || 
-   (Array.isArray(subdomain.level_1_commands) && subdomain.level_1_commands.length > 0) ? (
-    (subdomain.suggested_commands || subdomain.level_1_commands).map((cmd, i) => (
-      <li key={i}>
-        <button
-          onClick={() => navigator.clipboard.writeText(cmd)}
-          className="w-full text-left bg-gray-900 border border-gray-700 hover:border-green-400 hover:bg-gray-800 text-green-300 font-mono text-xs px-4 py-2 rounded-md transition duration-150 ease-in-out"
-          title="Click to copy"
-        >
-          {cmd}
-        </button>
-      </li>
-    ))
-  ) : (
-    <li className="text-gray-500">No command suggestions available.</li>
-  )}
-</ul>
-{subdomain.explanation && (
-  <div className="mt-3 p-3 bg-gray-900 border border-gray-700 rounded-md text-sm text-gray-300">
-    <span className="font-semibold text-green-400">Why these commands?</span>
-    <p className="mt-1">{subdomain.explanation}</p>
-  </div>
-)}
-
-        </div>
-      </div>
-    </div>
-  </div>
-  <div className="modal-section">
-  <h3 className="modal-section-title text-blue-400 text-xl font-bold mt-6">
-    &gt;&gt; Executed Commands
-  </h3>
-      <div className="modal-section-content">
-    <div className="bg-black text-blue-300 font-mono text-sm p-4 rounded-xl space-y-6 max-h-[400px] overflow-y-auto">
-
-      {/* Provide compatibility: TreeCommandViewer expects `level_1_executed_commands`. */}
-      {(() => {
-        // Normalize executed commands into the shape TreeCommandViewer expects:
-        // [{ command: string, output: string }]
-        const rawExec = (subdomain as any).level_1_executed_commands || (subdomain as any).executed_commands || [];
-        const normalized = Array.isArray(rawExec)
-          ? rawExec.map((e: any) => {
-              const cmd = e.command || (typeof e === 'string' ? e : JSON.stringify(e));
-              let out = '';
-              if (e.output) out = e.output;
-              else if (e.raw_output) out = e.raw_output;
-              else if (e.raw_results) out = JSON.stringify(e.raw_results, null, 2);
-              else if (e.open_ports) out = `open_ports: ${JSON.stringify(e.open_ports)}`;
-              else out = JSON.stringify(e);
-              return { command: cmd, output: out };
-            })
-          : [];
-
-        const viewerData = { ...(subdomain as any), level_1_executed_commands: normalized } as any;
-        return <TreeCommandViewer subdomain={viewerData} />
-      })()}
-    </div>
-  </div>
-  
-</div>
-
-</div>
-
-</div>
-
-
         </div>
       </div>
     </div>

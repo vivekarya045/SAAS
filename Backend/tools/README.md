@@ -1,305 +1,405 @@
-![ffuf mascot](_img/ffuf_run_logo_600.png)
-# ffuf - Fuzz Faster U Fool
-
-A fast web fuzzer written in Go.
-
-- [Installation](https://github.com/ffuf/ffuf#installation)
-- [Example usage](https://github.com/ffuf/ffuf#example-usage)
-    - [Content discovery](https://github.com/ffuf/ffuf#typical-directory-discovery)
-    - [Vhost discovery](https://github.com/ffuf/ffuf#virtual-host-discovery-without-dns-records)
-    - [Parameter fuzzing](https://github.com/ffuf/ffuf#get-parameter-fuzzing)
-    - [POST data fuzzing](https://github.com/ffuf/ffuf#post-data-fuzzing)
-    - [Using external mutator](https://github.com/ffuf/ffuf#using-external-mutator-to-produce-test-cases)
-    - [Configuration files](https://github.com/ffuf/ffuf#configuration-files)
-- [Help](https://github.com/ffuf/ffuf#usage)
-    - [Interactive mode](https://github.com/ffuf/ffuf#interactive-mode)
-
-
-## Installation
-
-- [Download](https://github.com/ffuf/ffuf/releases/latest) a prebuilt binary from [releases page](https://github.com/ffuf/ffuf/releases/latest), unpack and run!
-
-  _or_
-- If you are on macOS with [homebrew](https://brew.sh), ffuf can be installed with: `brew install ffuf`
-  
-  _or_
-- If you have recent go compiler installed: `go install github.com/ffuf/ffuf/v2@latest` (the same command works for updating)
-  
-  _or_
-- `git clone https://github.com/ffuf/ffuf ; cd ffuf ; go get ; go build`
-
-Ffuf depends on Go 1.16 or greater.
-
-## Example usage
-
-The usage examples below show just the simplest tasks you can accomplish using `ffuf`. 
-
-More elaborate documentation that goes through many features with a lot of examples is
-available in the ffuf wiki at [https://github.com/ffuf/ffuf/wiki](https://github.com/ffuf/ffuf/wiki)
-
-For more extensive documentation, with real life usage examples and tips, be sure to check out the awesome guide:
-"[Everything you need to know about FFUF](https://codingo.io/tools/ffuf/bounty/2020/09/17/everything-you-need-to-know-about-ffuf.html)" by 
-Michael Skelton ([@codingo](https://github.com/codingo)).
-
-You can also practise your ffuf scans against a live host with different lessons and use cases either locally by using the docker container https://github.com/adamtlangley/ffufme or against the live hosted version at http://ffuf.me created by Adam Langley [@adamtlangley](https://twitter.com/adamtlangley).  
-
-### Typical directory discovery
-
-[![asciicast](https://asciinema.org/a/211350.png)](https://asciinema.org/a/211350)
-
-By using the FUZZ keyword at the end of URL (`-u`):
-
-```
-ffuf -w /path/to/wordlist -u https://target/FUZZ
-```
-
-### Virtual host discovery (without DNS records)
-
-[![asciicast](https://asciinema.org/a/211360.png)](https://asciinema.org/a/211360)
-
-Assuming that the default virtualhost response size is 4242 bytes, we can filter out all the responses of that size (`-fs 4242`)while fuzzing the Host - header:
-
-```
-ffuf -w /path/to/vhost/wordlist -u https://target -H "Host: FUZZ" -fs 4242
-```
-
-### GET parameter fuzzing
-
-GET parameter name fuzzing is very similar to directory discovery, and works by defining the `FUZZ` keyword as a part of the URL. This also assumes a response size of 4242 bytes for invalid GET parameter name.
-
-```
-ffuf -w /path/to/paramnames.txt -u https://target/script.php?FUZZ=test_value -fs 4242
-```
-
-If the parameter name is known, the values can be fuzzed the same way. This example assumes a wrong parameter value returning HTTP response code 401.
-
-```
-ffuf -w /path/to/values.txt -u https://target/script.php?valid_name=FUZZ -fc 401
-```
-
-### POST data fuzzing
-
-This is a very straightforward operation, again by using the `FUZZ` keyword. This example is fuzzing only part of the POST request. We're again filtering out the 401 responses.
-
-```
-ffuf -w /path/to/postdata.txt -X POST -d "username=admin\&password=FUZZ" -u https://target/login.php -fc 401
-```
-
-### Maximum execution time
-
-If you don't want ffuf to run indefinitely, you can use the `-maxtime`. This stops __the entire__ process after a given time (in seconds).
-
-```
-ffuf -w /path/to/wordlist -u https://target/FUZZ -maxtime 60
-```
-
-When working with recursion, you can control the maxtime __per job__ using `-maxtime-job`. This will stop the current job after a given time (in seconds) and continue with the next one. New jobs are created when the recursion functionality detects a subdirectory.
-
-```
-ffuf -w /path/to/wordlist -u https://target/FUZZ -maxtime-job 60 -recursion -recursion-depth 2
-```
-
-It is also possible to combine both flags limiting the per job maximum execution time as well as the overall execution time. If you do not use recursion then both flags behave equally.
-
-### Using external mutator to produce test cases
-
-For this example, we'll fuzz JSON data that's sent over POST. [Radamsa](https://gitlab.com/akihe/radamsa) is used as the mutator.
-
-When `--input-cmd` is used, ffuf will display matches as their position. This same position value will be available for the callee as an environment variable `$FFUF_NUM`. We'll use this position value as the seed for the mutator. Files example1.txt and example2.txt contain valid JSON payloads. We are matching all the responses, but filtering out response code `400 - Bad request`:
-
-```
-ffuf --input-cmd 'radamsa --seed $FFUF_NUM example1.txt example2.txt' -H "Content-Type: application/json" -X POST -u https://ffuf.io.fi/FUZZ -mc all -fc 400
-```
-
-It of course isn't very efficient to call the mutator for each payload, so we can also pre-generate the payloads, still using [Radamsa](https://gitlab.com/akihe/radamsa) as an example:
-
-```
-# Generate 1000 example payloads
-radamsa -n 1000 -o %n.txt example1.txt example2.txt
-
-# This results into files 1.txt ... 1000.txt
-# Now we can just read the payload data in a loop from file for ffuf
-
-ffuf --input-cmd 'cat $FFUF_NUM.txt' -H "Content-Type: application/json" -X POST -u https://ffuf.io.fi/ -mc all -fc 400
-```
-
-### Configuration files
-
-When running ffuf, it first checks if a default configuration file exists. Default path for a `ffufrc` file is
-`$XDG_CONFIG_HOME/ffuf/ffufrc`.  You can configure one or multiple options in this file, and they will be applied on 
-every subsequent ffuf job. An example of ffufrc file can be found 
-[here](https://github.com/ffuf/ffuf/blob/master/ffufrc.example). 
-
-A more detailed description about configuration file locations can be found in the wiki: 
-[https://github.com/ffuf/ffuf/wiki/Configuration](https://github.com/ffuf/ffuf/wiki/Configuration)
-
-The configuration options provided on the command line override the ones loaded from the default `ffufrc` file.
-Note: this does not apply for CLI flags that can be provided more than once. One of such examples is `-H` (header) flag.
-In this case, the `-H` values provided on the command line will be _appended_ to the ones from the config file instead.
-
-Additionally, in case you wish to use bunch of configuration files for different use cases, you can do this by defining
-the configuration file path using `-config` command line flag that takes the file path to the configuration file as its
-parameter. 
+<h1 align="center">
+  <img src="static/naabu-logo.png" alt="naabu" width="200px">
+  <br>
+</h1>
 
 <p align="center">
-  <img width="250" src="_img/ffuf_juggling_250.png">
+<a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/license-MIT-_red.svg"></a>
+<a href="https://github.com/projectdiscovery/naabu/issues"><img src="https://img.shields.io/badge/contributions-welcome-brightgreen.svg?style=flat"></a>
+<a href="https://goreportcard.com/badge/github.com/projectdiscovery/naabu"><img src="https://goreportcard.com/badge/github.com/projectdiscovery/naabu"></a>
+<a href="https://github.com/projectdiscovery/naabu/releases"><img src="https://img.shields.io/github/release/projectdiscovery/naabu"></a>
+<a href="https://twitter.com/pdiscoveryio"><img src="https://img.shields.io/twitter/follow/pdiscoveryio.svg?logo=twitter"></a>
+<a href="https://discord.gg/projectdiscovery"><img src="https://img.shields.io/discord/695645237418131507.svg?logo=discord"></a>
 </p>
-
-## Usage
-
-To define the test case for ffuf, use the keyword `FUZZ` anywhere in the URL (`-u`), headers (`-H`), or POST data (`-d`).
-
-```
-Fuzz Faster U Fool - v2.1.0
-
-HTTP OPTIONS:
-  -H                  Header `"Name: Value"`, separated by colon. Multiple -H flags are accepted.
-  -X                  HTTP method to use
-  -b                  Cookie data `"NAME1=VALUE1; NAME2=VALUE2"` for copy as curl functionality.
-  -cc                 Client cert for authentication. Client key needs to be defined as well for this to work
-  -ck                 Client key for authentication. Client certificate needs to be defined as well for this to work
-  -d                  POST data
-  -http2              Use HTTP2 protocol (default: false)
-  -ignore-body        Do not fetch the response content. (default: false)
-  -r                  Follow redirects (default: false)
-  -raw                Do not encode URI (default: false)
-  -recursion          Scan recursively. Only FUZZ keyword is supported, and URL (-u) has to end in it. (default: false)
-  -recursion-depth    Maximum recursion depth. (default: 0)
-  -recursion-strategy Recursion strategy: "default" for a redirect based, and "greedy" to recurse on all matches (default: default)
-  -replay-proxy       Replay matched requests using this proxy.
-  -sni                Target TLS SNI, does not support FUZZ keyword
-  -timeout            HTTP request timeout in seconds. (default: 10)
-  -u                  Target URL
-  -x                  Proxy URL (SOCKS5 or HTTP). For example: http://127.0.0.1:8080 or socks5://127.0.0.1:8080
-
-GENERAL OPTIONS:
-  -V                  Show version information. (default: false)
-  -ac                 Automatically calibrate filtering options (default: false)
-  -acc                Custom auto-calibration string. Can be used multiple times. Implies -ac
-  -ach                Per host autocalibration (default: false)
-  -ack                Autocalibration keyword (default: FUZZ)
-  -acs                Custom auto-calibration strategies. Can be used multiple times. Implies -ac
-  -c                  Colorize output. (default: false)
-  -config             Load configuration from a file
-  -json               JSON output, printing newline-delimited JSON records (default: false)
-  -maxtime            Maximum running time in seconds for entire process. (default: 0)
-  -maxtime-job        Maximum running time in seconds per job. (default: 0)
-  -noninteractive     Disable the interactive console functionality (default: false)
-  -p                  Seconds of `delay` between requests, or a range of random delay. For example "0.1" or "0.1-2.0"
-  -rate               Rate of requests per second (default: 0)
-  -s                  Do not print additional information (silent mode) (default: false)
-  -sa                 Stop on all error cases. Implies -sf and -se. (default: false)
-  -scraperfile        Custom scraper file path
-  -scrapers           Active scraper groups (default: all)
-  -se                 Stop on spurious errors (default: false)
-  -search             Search for a FFUFHASH payload from ffuf history
-  -sf                 Stop when > 95% of responses return 403 Forbidden (default: false)
-  -t                  Number of concurrent threads. (default: 40)
-  -v                  Verbose output, printing full URL and redirect location (if any) with the results. (default: false)
-
-MATCHER OPTIONS:
-  -mc                 Match HTTP status codes, or "all" for everything. (default: 200-299,301,302,307,401,403,405,500)
-  -ml                 Match amount of lines in response
-  -mmode              Matcher set operator. Either of: and, or (default: or)
-  -mr                 Match regexp
-  -ms                 Match HTTP response size
-  -mt                 Match how many milliseconds to the first response byte, either greater or less than. EG: >100 or <100
-  -mw                 Match amount of words in response
-
-FILTER OPTIONS:
-  -fc                 Filter HTTP status codes from response. Comma separated list of codes and ranges
-  -fl                 Filter by amount of lines in response. Comma separated list of line counts and ranges
-  -fmode              Filter set operator. Either of: and, or (default: or)
-  -fr                 Filter regexp
-  -fs                 Filter HTTP response size. Comma separated list of sizes and ranges
-  -ft                 Filter by number of milliseconds to the first response byte, either greater or less than. EG: >100 or <100
-  -fw                 Filter by amount of words in response. Comma separated list of word counts and ranges
-
-INPUT OPTIONS:
-  -D                  DirSearch wordlist compatibility mode. Used in conjunction with -e flag. (default: false)
-  -e                  Comma separated list of extensions. Extends FUZZ keyword.
-  -enc                Encoders for keywords, eg. 'FUZZ:urlencode b64encode'
-  -ic                 Ignore wordlist comments (default: false)
-  -input-cmd          Command producing the input. --input-num is required when using this input method. Overrides -w.
-  -input-num          Number of inputs to test. Used in conjunction with --input-cmd. (default: 100)
-  -input-shell        Shell to be used for running command
-  -mode               Multi-wordlist operation mode. Available modes: clusterbomb, pitchfork, sniper (default: clusterbomb)
-  -request            File containing the raw http request
-  -request-proto      Protocol to use along with raw request (default: https)
-  -w                  Wordlist file path and (optional) keyword separated by colon. eg. '/path/to/wordlist:KEYWORD'
-
-OUTPUT OPTIONS:
-  -debug-log          Write all of the internal logging to the specified file.
-  -o                  Write output to file
-  -od                 Directory path to store matched results to.
-  -of                 Output file format. Available formats: json, ejson, html, md, csv, ecsv (or, 'all' for all formats) (default: json)
-  -or                 Don't create the output file if we don't have results (default: false)
-
-EXAMPLE USAGE:
-  Fuzz file paths from wordlist.txt, match all responses but filter out those with content-size 42.
-  Colored, verbose output.
-    ffuf -w wordlist.txt -u https://example.org/FUZZ -mc all -fs 42 -c -v
-
-  Fuzz Host-header, match HTTP 200 responses.
-    ffuf -w hosts.txt -u https://example.org/ -H "Host: FUZZ" -mc 200
-
-  Fuzz POST JSON data. Match all responses not containing text "error".
-    ffuf -w entries.txt -u https://example.org/ -X POST -H "Content-Type: application/json" \
-      -d '{"name": "FUZZ", "anotherkey": "anothervalue"}' -fr "error"
-
-  Fuzz multiple locations. Match only responses reflecting the value of "VAL" keyword. Colored.
-    ffuf -w params.txt:PARAM -w values.txt:VAL -u https://example.org/?PARAM=VAL -mr "VAL" -c
-
-  More information and examples: https://github.com/ffuf/ffuf
-```
-
-### Interactive mode
-
-By pressing `ENTER` during ffuf execution, the process is paused and user is dropped to a shell-like interactive mode:
-```
-entering interactive mode
-type "help" for a list of commands, or ENTER to resume.
-> help
-
-available commands:
- afc  [value]             - append to status code filter 
- fc   [value]             - (re)configure status code filter 
- afl  [value]             - append to line count filter 
- fl   [value]             - (re)configure line count filter 
- afw  [value]             - append to word count filter 
- fw   [value]             - (re)configure word count filter 
- afs  [value]             - append to size filter 
- fs   [value]             - (re)configure size filter 
- aft  [value]             - append to time filter 
- ft   [value]             - (re)configure time filter 
- rate [value]             - adjust rate of requests per second (active: 0)
- queueshow                - show job queue
- queuedel [number]        - delete a job in the queue
- queueskip                - advance to the next queued job
- restart                  - restart and resume the current ffuf job
- resume                   - resume current ffuf job (or: ENTER) 
- show                     - show results for the current job
- savejson [filename]      - save current matches to a file
- help                     - you are looking at it
-> 
-```
-
-in this mode, filters can be reconfigured, queue managed and the current state saved to disk.
-
-When (re)configuring the filters, they get applied posthumously and all the false positive matches from memory that
-would have been filtered out by the newly added filters get deleted.
-
-The new state of matches can be printed out with a command `show` that will print out all the matches as like they 
-would have been found by `ffuf`.
-
-As "negative" matches are not stored to memory, relaxing the filters cannot unfortunately bring back the lost matches.
-For this kind of scenario, the user is able to use the command `restart`, which resets the state and starts the current
-job from the beginning.
 
 <p align="center">
-  <img width="250" src="_img/ffuf_waving_250.png">
+  <a href="#features">Features</a> •
+  <a href="#installation-instructions">Installation</a> •
+  <a href="#usage">Usage</a> •
+  <a href="#running-naabu">Running naabu</a> •
+  <a href="#configuration-file">Config</a> •
+  <a href="#nmap-integration">NMAP integration</a> •
+  <a href="#cdn-waf-exclusion">CDN/WAF Exclusion</a> •
+  <a href="https://discord.gg/projectdiscovery">Discord</a>
 </p>
 
-## License
+Naabu is a port scanning tool written in Go that allows you to enumerate valid ports for hosts in a fast and reliable manner. It is a really simple tool that does fast SYN/CONNECT/UDP scans on the host/list of hosts and lists
+all ports that return a reply.
 
-ffuf is released under MIT license. See [LICENSE](https://github.com/ffuf/ffuf/blob/master/LICENSE).
+# Features
+
+<h1 align="center">
+  <img src="https://user-images.githubusercontent.com/8293321/180417395-25b1b990-c032-4b5c-9b66-03b58db0789a.png" alt="naabu" width="700px">
+  <br>
+</h1>
+
+ - Fast And Simple **SYN/CONNECT/UDP** probe based scanning
+ - Optimized for ease of use and **lightweight** on resources
+ - **DNS** Port scan
+ - **Automatic IP Deduplication** for DNS port scan
+ - **IPv4/IPv6** Port scan (**experimental**)
+ - **Passive** Port enumeration using Shodan [Internetdb](https://internetdb.shodan.io)
+ - **Host Discovery** scan (**experimental**)
+ - **NMAP** integration for service discovery
+ - Multiple input support - **STDIN/HOST/IP/CIDR/ASN**
+ - Multiple output format support - **JSON/TXT/STDOUT**
+
+# Usage
+
+```sh
+naabu -h
+```
+
+This will display help for the tool. Here are all the switches it supports.
+
+```yaml
+Usage:
+  naabu [flags]
+
+Flags:
+INPUT:
+   -host string[]              hosts to scan ports for (comma-separated)
+   -list, -l string            list of hosts to scan ports (file)
+   -exclude-hosts, -eh string  hosts to exclude from the scan (comma-separated)
+   -exclude-file, -ef string   list of hosts to exclude from scan (file)
+
+PORT:
+   -port, -p string            ports to scan (80,443, 100-200)
+   -top-ports, -tp string      top ports to scan (default 100) [full,100,1000]
+   -exclude-ports, -ep string  ports to exclude from scan (comma-separated)
+   -ports-file, -pf string     list of ports to scan (file)
+   -port-threshold, -pts int   port threshold to skip port scan for the host
+   -exclude-cdn, -ec           skip full port scans for CDN/WAF (only scan for port 80,443)
+   -display-cdn, -cdn          display cdn in use
+
+RATE-LIMIT:
+   -c int     general internal worker threads (default 25)
+   -rate int  packets to send per second (default 1000)
+
+UPDATE:
+   -up, -update                 update naabu to latest version
+   -duc, -disable-update-check  disable automatic naabu update check
+
+OUTPUT:
+   -o, -output string  file to write output to (optional)
+   -j, -json           write output in JSON lines format
+   -csv                write output in csv format
+
+CONFIGURATION:
+   -config string                   path to the naabu configuration file (default $HOME/.config/naabu/config.yaml)
+   -scan-all-ips, -sa               scan all the IP's associated with DNS record
+   -ip-version, -iv string[]        ip version to scan of hostname (4,6) - (default 4) (default ["4"])
+   -scan-type, -s string            type of port scan (SYN/CONNECT) (default "c")
+   -source-ip string                source ip and port (x.x.x.x:yyy - might not work on OSX) 
+   -interface-list, -il             list available interfaces and public ip
+   -interface, -i string            network Interface to use for port scan
+   -nmap                            invoke nmap scan on targets (nmap must be installed) - Deprecated
+   -nmap-cli string                 nmap command to run on found results (example: -nmap-cli 'nmap -sV')
+   -r string                        list of custom resolver dns resolution (comma separated or from file)
+   -proxy string                    socks5 proxy (ip[:port] / fqdn[:port]
+   -proxy-auth string               socks5 proxy authentication (username:password)
+   -resume                          resume scan using resume.cfg
+   -stream                          stream mode (disables resume, nmap, verify, retries, shuffling, etc)
+   -passive                         display passive open ports using shodan internetdb api
+   -irt, -input-read-timeout value  timeout on input read (default 3m0s)
+   -no-stdin                        Disable Stdin processing
+
+HOST-DISCOVERY:
+   -sn, -host-discovery           Perform Only Host Discovery
+   -Pn, -skip-host-discovery      Skip Host discovery (Deprecated: use -wn/-with-host-discovery instead)
+   -wn, -with-host-discovery      Enable Host discovery
+   -ps, -probe-tcp-syn string[]   TCP SYN Ping (host discovery needs to be enabled)
+   -pa, -probe-tcp-ack string[]   TCP ACK Ping (host discovery needs to be enabled)
+   -pe, -probe-icmp-echo          ICMP echo request Ping (host discovery needs to be enabled)
+   -pp, -probe-icmp-timestamp     ICMP timestamp request Ping (host discovery needs to be enabled)
+   -pm, -probe-icmp-address-mask  ICMP address mask request Ping (host discovery needs to be enabled)
+   -arp, -arp-ping                ARP ping (host discovery needs to be enabled)
+   -nd, -nd-ping                  IPv6 Neighbor Discovery (host discovery needs to be enabled)
+   -rev-ptr                       Reverse PTR lookup for input ips
+
+OPTIMIZATION:
+   -retries int       number of retries for the port scan (default 3)
+   -timeout int       millisecond to wait before timing out (default 1000)
+   -warm-up-time int  time in seconds between scan phases (default 2)
+   -ping              ping probes for verification of host
+   -verify            validate the ports again with TCP verification
+
+DEBUG:
+   -health-check, -hc        run diagnostic check up
+   -debug                    display debugging information
+   -verbose, -v              display verbose output
+   -no-color, -nc            disable colors in CLI output
+   -silent                   display only results in output
+   -version                  display version of naabu
+   -stats                    display stats of the running scan (deprecated)
+   -si, -stats-interval int  number of seconds to wait between showing a statistics update (deprecated) (default 5)
+   -mp, -metrics-port int    port to expose naabu metrics on (default 63636)
+```
+
+# Installation Instructions
+
+Download the ready to run [binary](https://github.com/projectdiscovery/naabu/releases/) / [docker](https://hub.docker.com/r/projectdiscovery/naabu) or install with GO
+
+## Prerequisite
+
+> **Note**: before installing naabu, make sure to install `libpcap` library for packet capturing.
+
+To install libcap on **Linux**: `sudo apt install -y libpcap-dev`, on **Mac**: `brew install libpcap`
+
+
+## Installing Naabu
+
+```sh
+go install -v github.com/projectdiscovery/naabu/v2/cmd/naabu@latest
+```
+
+# Running Naabu
+
+To run the tool on a target, just use the following command.
+```sh
+naabu -host hackerone.com
+```
+
+This will run the tool against hackerone.com. There are a number of configuration options that you can pass along with this command. The verbose switch `-v` can be used to display verbose information.
+
+```console
+naabu -host hackerone.com
+
+                  __
+  ___  ___  ___ _/ /  __ __
+ / _ \/ _ \/ _ \/ _ \/ // /
+/_//_/\_,_/\_,_/_.__/\_,_/ v2.0.3
+
+    projectdiscovery.io
+
+[WRN] Use with caution. You are responsible for your actions
+[WRN] Developers assume no liability and are not responsible for any misuse or damage.
+[INF] Running SYN scan with root privileges
+[INF] Found 4 ports on host hackerone.com (104.16.100.52)
+
+hackerone.com:80
+hackerone.com:443
+hackerone.com:8443
+hackerone.com:8080
+```
+
+The ports to scan for on the host can be specified via `-p` parameter (udp ports must be expressed as `u:port`). It takes nmap format ports and runs enumeration on them.
+
+```sh
+naabu -p 80,443,21-23,u:53 -host hackerone.com
+```
+
+By default, the Naabu checks for nmap's `Top 100` ports. It supports the following in-built port lists -
+
+| Flag              | Description                          |
+|-------------------|--------------------------------------|
+| `-top-ports 100`  | Scan for nmap top **100** port       |
+| `-top-ports 1000` | Scan for nmap top **1000** port      |
+| `-p - `           | Scan for full ports from **1-65535** |
+
+You can also specify specific ports which you would like to exclude from the scan.
+
+```sh
+naabu -p - -exclude-ports 80,443
+```
+
+To run the naabu on a list of hosts, `-list` option can be used.
+
+```sh
+naabu -list hosts.txt
+```
+To run the naabu on a ASN, AS input can be used. It takes the IP address available for given ASN and runs the enumeration on them.
+
+```console
+echo AS14421 | naabu -p 80,443
+
+216.101.17.249:80
+216.101.17.249:443
+216.101.17.248:443
+216.101.17.252:443
+216.101.17.251:80
+216.101.17.251:443
+216.101.17.250:443
+216.101.17.250:80
+```
+You can also get output in json format using `-json` switch. This switch saves the output in the JSON lines format.
+
+```console
+naabu -host 104.16.99.52 -json
+
+{"ip":"104.16.99.52","port":443}
+{"ip":"104.16.99.52","port":80}
+```
+
+The ports discovered can be piped to other tools too. For example, you can pipe the ports discovered by naabu to [httpx](https://github.com/projectdiscovery/httpx) which will then find running http servers on the host.
+
+```console
+echo hackerone.com | naabu -silent | httpx -silent
+
+http://hackerone.com:8443
+http://hackerone.com:443
+http://hackerone.com:8080
+http://hackerone.com:80
+```
+
+The speed can be controlled by changing the value of `rate` flag that represent the number of packets per second. Increasing it while processing hosts may lead to increased false-positive rates. So it is recommended to keep it to a reasonable amount.
+
+# IPv4 and IPv6
+
+Naabu supports both IPv4 and IPv6. Both ranges can be piped together as input. If IPv6 is used, connectivity must be correctly configured, and the network interface must have an IPv6 address assigned (`inet6`) and a default gateway.
+
+```console
+echo hackerone.com | dnsx -resp-only -a -aaaa -silent | naabu -p 80 -silent
+
+104.16.99.52:80
+104.16.100.52:80
+2606:4700::6810:6434:80
+2606:4700::6810:6334:80
+```
+
+The option `-ip-version 6` makes the tool use IPv6 addresses while resolving domain names.
+
+```console
+echo hackerone.com | ./naabu -p 80 -ip-version 6
+
+                  __
+  ___  ___  ___ _/ /  __ __
+ / _ \/ _ \/ _ \/ _ \/ // /
+/_//_/\_,_/\_,_/_.__/\_,_/ v2.0.8
+
+      projectdiscovery.io
+
+Use with caution. You are responsible for your actions
+Developers assume no liability and are not responsible for any misuse or damage.
+[INF] Running CONNECT scan with non root privileges
+[INF] Found 1 ports on host hackerone.com (2606:4700::6810:6334)
+hackerone.com:80
+```
+
+To scan all the IPs of both version, `ip-version 4,6` can be used along with `-scan-all-ips` flag.
+
+```console
+echo hackerone.com | ./naabu -iv 4,6 -sa -p 80 -silent
+
+[INF] Found 1 ports on host hackerone.com (104.16.100.52)
+hackerone.com:80
+[INF] Found 1 ports on host hackerone.com (104.16.99.52)
+hackerone.com:80
+[INF] Found 1 ports on host hackerone.com (2606:4700::6810:6334)
+hackerone.com:80
+[INF] Found 1 ports on host hackerone.com (2606:4700::6810:6434)
+hackerone.com:80
+```
+
+# Host Discovery
+
+Naabu optionally supports multiple options to perform host discovery. Host discovery is optional and can be enabled with the `-wn` flag. `-sn` flag instructs the tool to perform host discovery only.
+
+Available options to perform host discovery:
+
+- **ARP** ping (`-arp`)
+- TCP **SYN** ping (`-ps 80`)
+- TCP **ACK** ping (`-pa 443`)
+- ICMP **echo** ping (`-pe`)
+- ICMP **timestamp** ping (`-pp`)
+- ICMP **address mask** ping (`-pm`)
+- IPv6 **neighbor discovery** (`-nd`)
+
+# Configuration file
+
+Naabu supports config file as default located at `$HOME/.config/naabu/config.yaml`, It allows you to define any flag in the config file and set default values to include for all scans.
+
+
+# Nmap integration
+
+We have integrated nmap support for service discovery or any additional scans supported by nmap on the found results by Naabu, make sure you have `nmap` installed to use this feature.
+
+To use,`nmap-cli` flag can be used followed by nmap command, for example:-
+
+```console
+echo hackerone.com | naabu -nmap-cli 'nmap -sV -oX nmap-output'
+                  __       
+  ___  ___  ___ _/ /  __ __
+ / _ \/ _ \/ _ \/ _ \/ // /
+/_//_/\_,_/\_,_/_.__/\_,_/ v2.0.0        
+
+    projectdiscovery.io
+
+[WRN] Use with caution. You are responsible for your actions
+[WRN] Developers assume no liability and are not responsible for any misuse or damage.
+[INF] Running TCP/ICMP/SYN scan with root privileges
+[INF] Found 4 ports on host hackerone.com (104.16.99.52)
+
+hackerone.com:443
+hackerone.com:80
+hackerone.com:8443
+hackerone.com:8080
+
+[INF] Running nmap command: nmap -sV -p 80,8443,8080,443 104.16.99.52
+
+Starting Nmap 7.01 ( https://nmap.org ) at 2020-09-23 05:02 UTC
+Nmap scan report for 104.16.99.52
+Host is up (0.0021s latency).
+PORT     STATE SERVICE       VERSION
+80/tcp   open  http          cloudflare
+443/tcp  open  ssl/https     cloudflare
+8080/tcp open  http-proxy    cloudflare
+8443/tcp open  ssl/https-alt cloudflare
+```
+
+# CDN/WAF Exclusion
+
+Naabu also supports excluding CDN/WAF IPs being port scanned. If used, only `80` and `443` ports get scanned for those IPs. This feature can be enabled by using `exclude-cdn` flag.
+
+Currently `cloudflare`, `akamai`, `incapsula` and `sucuri` IPs are supported for exclusions.
+
+# Scan Status
+Naabu exposes json scan info on a local port bound to localhost at `http://localhost:63636/metrics` (the port can be changed via the `-metrics-port` flag)
+
+# Using naabu as library
+The following sample program scan the port `80` of `scanme.sh`. The results are returned via the `OnResult` callback:
+
+```go
+package main
+
+import (
+	"log"
+
+	"github.com/projectdiscovery/goflags"
+	"github.com/projectdiscovery/naabu/v2/pkg/result"
+	"github.com/projectdiscovery/naabu/v2/pkg/runner"
+)
+
+func main() {
+	options := runner.Options{
+		Host:      goflags.StringSlice{"scanme.sh"},
+		ScanType: "s",
+		OnResult: func(hr *result.HostResult) {
+			log.Println(hr.Host, hr.Ports)
+		},
+		Ports: "80",
+	}
+
+	naabuRunner, err := runner.NewRunner(&options)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer naabuRunner.Close()
+
+	naabuRunner.RunEnumeration()
+}
+```
+
+# Notes
+
+- Naabu allows arbitrary binary execution as a feature to support [nmap integration](https://github.com/projectdiscovery/naabu#nmap-integration).
+- Naabu is designed to scan ports on multiple hosts / mass port scanning. 
+- As default naabu is configured with a assumption that you are running it from VPS.
+- We suggest tuning the flags / rate if running naabu from local system.
+- For best results, run naabu as **root** user.
+
+-----
+
+Naabu is made with 🖤 by the [projectdiscovery](https://projectdiscovery.io) team. Community contributions have made the project what it is. 
+
+See the **[Thanks.md](https://github.com/projectdiscovery/naabu/blob/master/THANKS.md)** file for more details.

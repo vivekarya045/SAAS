@@ -295,21 +295,122 @@ export interface Subdomain {
   }>;
 }
 export interface SubdomainKnockpy {
-  name: string;
+  // Core fields (original Knockpy format)
+  name?: string;
   domain: string;
-  ip: string[];
-  status: string;
-  lastSeen: string;
-  firstSeen: string;
-  technologies: string[];
-  vulnerabilities: Vulnerability[];
-  http: [number, string, null];
-  https: [number, string, null];
-  cert: [boolean];
+  subdomain?: string;  // ✅ Added for compatibility
+  ip?: string[];
+  status?: string;
+  lastSeen?: string;
+  firstSeen?: string;
+  
+  // Scan metadata
+  scan_id?: string;
+  scanned_at?: string;
+  
+  // Common fields (shared with Subfinder)
+  technologies?: string[];
+  vulnerabilities?: Vulnerability[];
+  cves?: any[];
+  ports?: Array<{ port: number; protocol?: string; state?: string; service?: string }>;
+  open_ports?: number[];
+  total_cves?: number;
+  
+  // HTTPx fields (now populated in Knockpy)
+  httpx_status_code?: number;
+  httpx_a?: string[];
+  httpx_tls_probe_status?: boolean;
+  httpx_title?: string;
+  httpx_webserver?: string;
+  httpx_tech?: string[];
+  httpx_ip?: string;
+  httpx_cdn?: string[];
+  httpx_cname?: string[];
+  httpx_content_length?: number;
+  
+  // HTTPx TLS fields
+  httpx_tls_host?: string;
+  httpx_tls_port?: number;
+  httpx_tls_subject_cn?: string;
+  httpx_tls_subject_an?: string[];
+  httpx_tls_issuer_cn?: string;
+  httpx_tls_issuer_org?: string[];
+  httpx_tls_not_before?: string;
+  httpx_tls_not_after?: string;
+  httpx_tls_version?: string;
+  httpx_tls_cipher?: string;
+  httpx_tls_wildcard_certificate?: boolean;
+  httpx_tls_fingerprint_hash?: {
+    md5?: string;
+    sha1?: string;
+    sha256?: string;
+  };
+  
+  // DNSx fields (now populated in Knockpy)
+  dnsx_host?: string;
+  dnsx_status_code?: number;
+  dnsx_ttl?: number;
+  dnsx_resolver?: string[];
+  dnsx_a?: string[];
+  dnsx_all?: string[];
+  dnsx_timestamp?: string;
+  dnsx_raw_resp?: any;  // ✅ Structured DNS response (Query ID, Rcode, Opcode)
+  
+  // Location geolocation
+  location?: {
+    ip?: string;
+    country?: string;
+    country_code?: string;
+    region?: string;
+    city?: string;
+    zip?: string;
+    latitude?: number;
+    longitude?: number;
+    timezone?: string;
+    isp?: string;
+    org?: string;
+    as?: string;
+  };
+  
+  // SSL Certificate details
+  cert?: [boolean, string?, string?];
+  cert_details?: any;
+  ssl_certificate?: {
+    issuer_cn?: string;
+    subject_cn?: string;
+    not_after?: string;
+    not_before?: string;
+  };
+  
+  // Nmap results
+  nmap?: {
+    target?: string;
+    open_ports?: number[];
+  };
+  
+  // ZAP security scanning
+  zap?: any;
+  zap_alerts?: any[];
+  
+  // MXToolbox and DNSDumpster
+  mxtoolbox?: any;
+  dnsdumpster?: any;
+  
+  // WhatWeb fingerprinting
+  whatweb?: any;
+  
+  // Legacy fields (backward compatibility)
+  http?: [number, string, null];
+  https?: [number, string, null];
 }
 
 export interface SubdomainSubfinder {
   subdomain: string;
+  vulnerabilities?: Vulnerability[];
+  ports?: Array<{ port: number; protocol?: string; state?: string; service?: string }>;
+  open_ports?: number[];
+  technologies?: string[];
+  total_cves?: number;
   
   // HTTPx fields
   httpx_status_code?: number;
@@ -334,16 +435,34 @@ export interface SubdomainSubfinder {
     sha1?: string;
     sha256?: string;
   };
+  httpx_tls_dns_names?: string[] | null;
+  httpx_cname?: string[];
   
   // DNSx fields
   dnsx_host?: string;
-  dnsx_status_code?: number;
+  dnsx_status_code?: string | number;
   dnsx_ttl?: number;
   dnsx_resolver?: string[];
   dnsx_a?: string[];
   dnsx_all?: string[];
   dnsx_timestamp?: string;
-  dnsx_raw_resp?: string;
+  dnsx_raw_resp?: {
+    a?: string[];
+    all?: string[];
+    host?: string;
+    resolver?: string[];
+    status_code?: string;
+    timestamp?: string;
+    Answer?: Array<{
+      Hdr?: {
+        Name?: string;
+        Rrtype?: number;
+        Ttl?: number;
+      };
+      A?: string;
+    }>;
+    Rcode?: string;
+  };
   
   // Nmap results
   nmap?: {
@@ -353,11 +472,44 @@ export interface SubdomainSubfinder {
   
   // FFUF directory bruteforce
   ffuf?: {
-    results: string[];
+    results: Array<string | { url?: string; path?: string; status?: number; length?: number; words?: number; lines?: number }>;
   };
+  ffuf_results?: Array<string | { url?: string; path?: string; status?: number; length?: number; words?: number; lines?: number }>;
+  
+  // Nuclei vulnerability scanner
+  nuclei_matches?: Array<{
+    template?: string;
+    severity?: string;
+    matched_at?: string;
+    info?: any;
+  }>;
+  
+  // CVE details from scanner
+  cve_details?: Array<{
+    cve_id?: string;
+    severity?: string;
+    description?: string;
+  }>;
   
   // Certificate info (legacy format)
   cert?: [boolean, string?, string?];
+  ssl_certificate?: {
+    subject_cn?: string;
+    issuer_cn?: string;
+    not_before?: string;
+    not_after?: string;
+    dns_names?: string[];
+    version?: string;
+  };
+
+  // Geolocation info
+  location?: {
+    ip?: string;
+    country?: string;
+    city?: string;
+    latitude?: number;
+    longitude?: number;
+  };
   
   // ZAP security alerts
   zap_alerts?: Array<{
@@ -382,6 +534,25 @@ export interface SubdomainSubfinder {
   risk_score?: number;
   risk_reason?: string;
   risk_suggestions?: string[];
+  
+  // Risk analysis from HexStrike AI
+  risk_analysis?: {
+    identified_risks?: string[];
+    recommended_fixes?: string[];
+    risk_score?: number;
+    risk_level?: string;
+    summary?: string;
+  };
+  risk_summary?: string;
+  identified_risks?: string[];
+  recommended_fixes?: string[];
+  risk_analyzed_at?: string;
+  
+  // NXDOMAIN / info findings
+  nxdomain?: boolean;
+  findings?: Array<{ name?: string; severity?: string; tool?: string; description?: string }>;
+  total_real_vulnerabilities?: number;
+  total_findings?: number;
   
   // Command suggestions
   suggested_commands?: string[];

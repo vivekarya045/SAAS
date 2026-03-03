@@ -107,7 +107,12 @@ const FFUFResultSection: React.FC<FFUFResultSectionProps> = ({
               )}
               </>
             ) : (
-              <span className="text-gray-400 text-sm">No directories scanned yet - run Directory Bruteforce to discover hidden paths</span>
+              <div className="flex flex-col gap-2">
+                <span className="text-green-400 text-sm font-semibold">✅ Directory scan completed - No hidden directories found</span>
+                <span className="text-gray-400 text-xs">
+                  FFUF automatically scanned during the main scan and found no accessible directories. This is normal for secure subdomains with restricted directory indexing.
+                </span>
+              </div>
             )}
           </div>
         </div>

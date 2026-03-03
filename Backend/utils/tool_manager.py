@@ -8,6 +8,7 @@ import subprocess
 import requests
 import zipfile
 import tarfile
+import shutil
 import logging
 from pathlib import Path
 from typing import Optional
@@ -24,7 +25,9 @@ class ToolManager:
         'dnsx': 'v1.2.3',
         'httpx': 'v1.3.7',
         'nuclei': 'v3.1.5',
-        'ffuf': 'v2.1.0'
+        'ffuf': 'v2.1.0',
+        'naabu': 'v2.3.4',
+        'tlsx': 'v1.1.2'
     }
     
     # GitHub repository URLs
@@ -33,7 +36,9 @@ class ToolManager:
         'dnsx': 'projectdiscovery/dnsx',
         'httpx': 'projectdiscovery/httpx',
         'nuclei': 'projectdiscovery/nuclei',
-        'ffuf': 'ffuf/ffuf'
+        'ffuf': 'ffuf/ffuf',
+        'naabu': 'projectdiscovery/naabu',
+        'tlsx': 'projectdiscovery/tlsx'
     }
     
     def __init__(self, tools_dir: str = None):
@@ -153,6 +158,19 @@ class ToolManager:
             
             logger.info(f"✅ Extracted {tool_name}")
             
+            # Some archives extract into a nested folder; normalize the binary location
+            tool_path = self.get_tool_path(tool_name)
+            if not tool_path.exists():
+                exe_name = tool_path.name
+                for root, _, files in os.walk(self.tools_dir):
+                    if exe_name in files:
+                        candidate = Path(root) / exe_name
+                        try:
+                            shutil.move(str(candidate), str(tool_path))
+                        except Exception:
+                            shutil.copy2(str(candidate), str(tool_path))
+                        break
+
             # Make executable on Unix systems
             if self.os_name != 'windows':
                 tool_path = self.get_tool_path(tool_name)

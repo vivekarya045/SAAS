@@ -14,15 +14,26 @@ services:
     depends_on:
       - mongo
       - redis
+<<<<<<< Updated upstream
       - zap
+=======
+      - hexstrike-server
+>>>>>>> Stashed changes
     env_file:
       - .env
     environment:
       - MONGO_URI=mongodb://mongo:27017/
       - CELERY_BROKER_URL=redis://redis:6379/0
+<<<<<<< Updated upstream
       - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
       - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
       - ZAP_ADDRESS=zap
+=======
+      - HEXSTRIKE_URL=http://hexstrike-server:8888
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+>>>>>>> Stashed changes
 
   frontend:
     build:
@@ -69,14 +80,22 @@ services:
     depends_on:
       - redis
       - mongo
+      - hexstrike-server
     env_file:
       - .env
     environment:
       - MONGO_URI=mongodb://mongo:27017/
       - CELERY_BROKER_URL=redis://redis:6379/0
+<<<<<<< Updated upstream
       - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
       - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
       - ZAP_ADDRESS=zap
+=======
+      - HEXSTRIKE_URL=http://hexstrike-server:8888
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+>>>>>>> Stashed changes
     restart: unless-stopped
 
   celery-beat:
@@ -103,6 +122,23 @@ services:
       - ZAP_ADDRESS=zap
     restart: unless-stopped
 
+  hexstrike-server:
+    build:
+      context: ./Backend/hexstrike_integration
+      dockerfile: Dockerfile.hexstrike
+    container_name: hexstrike-server
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./Backend/hexstrike_integration:/app
+      - ./Backend/tools:/app/tools  # Mount tools directory for real tool execution
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+
   zap:
     image: ghcr.io/zaproxy/zaproxy:stable
     container_name: zap
@@ -111,5 +147,20 @@ services:
     command: zap.sh -daemon -host 0.0.0.0 -port 8080 -config api.addrs.addr.name=.* -config api.addrs.addr.regex=true -config api.key=o4cokup1pink0m7d2pneebkk0v
     restart: unless-stopped
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+
 volumes:
   mongo-data:
+  ollama-data:

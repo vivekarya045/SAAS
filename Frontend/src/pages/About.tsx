@@ -1,30 +1,21 @@
-import { Layout } from '../components/layout/Layout';
 import { 
   Shield, 
   Search, 
   Zap, 
   Database, 
   TrendingUp, 
-  Lock, 
-  Globe, 
-  Server,
   Terminal,
-  FileSearch,
-  Bug,
-  AlertTriangle,
   CheckCircle2,
   ArrowRight,
   Cpu,
-  Network,
-  Eye,
   Target,
   Activity,
-  Workflow
+  Workflow,
+  Network
 } from 'lucide-react';
 
 export function About() {
   return (
-    <Layout>
       <div className="min-h-screen bg-gradient-to-br from-gray-900 via-purple-900/20 to-gray-900 py-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto">
           {/* Hero Section */}
@@ -119,8 +110,8 @@ export function About() {
                       2
                     </div>
                     <div className="flex-1 bg-gradient-to-r from-blue-600/20 to-blue-600/10 border border-blue-500/30 rounded-xl p-4">
-                      <h4 className="text-white font-bold mb-1">Subdomain Discovery (Subfinder)</h4>
-                      <p className="text-gray-400 text-sm">Subfinder enumerates all subdomains using OSINT sources → Returns complete subdomain list</p>
+                      <h4 className="text-white font-bold mb-1">Subdomain Discovery (AI-Powered)</h4>
+                      <p className="text-gray-400 text-sm">HexStrike AI intelligently discovers subdomains using OSINT and DNS sources → Returns complete subdomain list</p>
                     </div>
                     <ArrowRight className="w-6 h-6 text-gray-600" />
                   </div>
@@ -233,374 +224,57 @@ export function About() {
               Security Testing Tools
             </h2>
 
-            <div className="grid lg:grid-cols-2 gap-8">
-              {/* Subfinder */}
+            <div className="grid lg:grid-cols-1 gap-8">
+              {/* HexStrike AI Intelligence */}
               <div className="bg-gray-800/50 backdrop-blur-xl border border-gray-700 rounded-2xl p-8 hover:border-purple-500/50 transition-all">
                 <div className="flex items-start gap-4 mb-4">
                   <div className="p-3 bg-purple-600/20 rounded-lg">
                     <Search className="w-8 h-8 text-purple-400" />
                   </div>
                   <div>
-                    <h3 className="text-2xl font-bold text-white mb-2">Subfinder</h3>
+                    <h3 className="text-2xl font-bold text-white mb-2">HexStrike AI-Powered Scanning</h3>
                     <span className="text-sm px-3 py-1 bg-purple-600/20 text-purple-400 rounded-full border border-purple-500/30">
-                      Subdomain Discovery
+                      Unified Intelligent Reconnaissance
                     </span>
                   </div>
                 </div>
                 
                 <p className="text-gray-300 mb-4 leading-relaxed">
-                  Fast passive subdomain enumeration tool that discovers valid subdomains using OSINT sources. 
-                  Queries multiple databases (VirusTotal, SecurityTrails, Certificate Transparency logs, etc.) 
-                  to build a comprehensive subdomain list.
+                  Advanced AI-powered vulnerability scanning that intelligently orchestrates multiple reconnaissance tools across 3 scanning levels. 
+                  HexStrike uses machine learning to select optimal tools and parameters, automatically discovering subdomains, 
+                  identifying vulnerabilities, and performing deep security analysis.
                 </p>
                 
                 <div className="space-y-3">
                   <div className="flex items-start gap-2 text-sm">
                     <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
                     <span className="text-gray-400">
-                      <strong className="text-white">Data Sources:</strong> 50+ passive sources including certificate transparency, search engines, DNS datasets
+                      <strong className="text-white">Level 1 - Discovery:</strong> AI selects optimal tools for subdomain enumeration and enumeration
                     </span>
                   </div>
                   <div className="flex items-start gap-2 text-sm">
                     <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
                     <span className="text-gray-400">
-                      <strong className="text-white">Speed:</strong> Concurrent queries across all sources for rapid enumeration
+                      <strong className="text-white">Level 2 - Vulnerability Analysis:</strong> AI intelligently scans for common security vulnerabilities
                     </span>
                   </div>
                   <div className="flex items-start gap-2 text-sm">
                     <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
                     <span className="text-gray-400">
-                      <strong className="text-white">Output:</strong> Clean subdomain list in text format, piped to next tool (DNSx)
+                      <strong className="text-white">Level 3 - Deep Analysis:</strong> Comprehensive exploitation and risk assessment
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2 text-sm">
+                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
+                    <span className="text-gray-400">
+                      <strong className="text-white">AI Risk Scoring:</strong> Machine learning-based risk analysis on all discovered vulnerabilities
                     </span>
                   </div>
                 </div>
 
                 <div className="mt-6 p-4 bg-gray-900/50 rounded-lg border border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Example Command</p>
-                  <code className="text-sm text-purple-400 font-mono">subfinder -d example.com -silent</code>
-                </div>
-              </div>
-
-              {/* DNSx */}
-              <div className="bg-gray-800/50 backdrop-blur-xl border border-gray-700 rounded-2xl p-8 hover:border-blue-500/50 transition-all">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="p-3 bg-blue-600/20 rounded-lg">
-                    <Server className="w-8 h-8 text-blue-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-bold text-white mb-2">DNSx</h3>
-                    <span className="text-sm px-3 py-1 bg-blue-600/20 text-blue-400 rounded-full border border-blue-500/30">
-                      DNS Resolution
-                    </span>
-                  </div>
-                </div>
-                
-                <p className="text-gray-300 mb-4 leading-relaxed">
-                  Fast and multi-purpose DNS toolkit that resolves subdomains to IP addresses, validates live hosts, 
-                  and extracts DNS records (A, AAAA, CNAME, MX, TXT). Filters out dead domains and enriches subdomain data.
-                </p>
-                
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">DNS Records:</strong> Extracts A, AAAA, CNAME, NS, MX, TXT records
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Filtering:</strong> Removes non-resolving domains to focus on live targets
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Performance:</strong> Concurrent DNS resolution with custom resolvers
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-6 p-4 bg-gray-900/50 rounded-lg border border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Example Command</p>
-                  <code className="text-sm text-blue-400 font-mono">dnsx -l subdomains.txt -resp -json</code>
-                </div>
-              </div>
-
-              {/* HTTPx */}
-              <div className="bg-gray-800/50 backdrop-blur-xl border border-gray-700 rounded-2xl p-8 hover:border-cyan-500/50 transition-all">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="p-3 bg-cyan-600/20 rounded-lg">
-                    <Globe className="w-8 h-8 text-cyan-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-bold text-white mb-2">HTTPx</h3>
-                    <span className="text-sm px-3 py-1 bg-cyan-600/20 text-cyan-400 rounded-full border border-cyan-500/30">
-                      HTTP Probing
-                    </span>
-                  </div>
-                </div>
-                
-                <p className="text-gray-300 mb-4 leading-relaxed">
-                  Fast HTTP toolkit that probes hosts for HTTP/HTTPS services. Extracts titles, status codes, 
-                  content lengths, web technologies, and TLS information. Identifies live web applications and their fingerprints.
-                </p>
-                
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Tech Detection:</strong> Identifies web servers (nginx, Apache), frameworks, CMS platforms
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">TLS Analysis:</strong> Certificate details, issuer, expiration, cipher suites
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">HTTP Info:</strong> Status codes, redirects, titles, content type, server headers
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-6 p-4 bg-gray-900/50 rounded-lg border border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Example Command</p>
-                  <code className="text-sm text-cyan-400 font-mono">httpx -l hosts.txt -title -tech-detect -json</code>
-                </div>
-              </div>
-
-              {/* Nuclei */}
-              <div className="bg-gray-800/50 backdrop-blur-xl border border-gray-700 rounded-2xl p-8 hover:border-green-500/50 transition-all">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="p-3 bg-green-600/20 rounded-lg">
-                    <Bug className="w-8 h-8 text-green-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-bold text-white mb-2">Nuclei</h3>
-                    <span className="text-sm px-3 py-1 bg-green-600/20 text-green-400 rounded-full border border-green-500/30">
-                      Vulnerability Scanning
-                    </span>
-                  </div>
-                </div>
-                
-                <p className="text-gray-300 mb-4 leading-relaxed">
-                  Fast and customizable vulnerability scanner based on YAML templates. Tests for CVEs, 
-                  misconfigurations, exposed panels, security issues. Uses 5000+ community-maintained templates 
-                  to detect known vulnerabilities.
-                </p>
-                
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">CVE Detection:</strong> Tests for known CVEs across multiple technologies and versions
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Misconfigurations:</strong> Detects exposed panels, default credentials, insecure configs
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Severity Levels:</strong> info, low, medium, high, critical - prioritized findings
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-6 p-4 bg-gray-900/50 rounded-lg border border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Example Command</p>
-                  <code className="text-sm text-green-400 font-mono">nuclei -u https://example.com -severity critical,high</code>
-                </div>
-              </div>
-
-              {/* Nmap */}
-              <div className="bg-gray-800/50 backdrop-blur-xl border border-gray-700 rounded-2xl p-8 hover:border-yellow-500/50 transition-all">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="p-3 bg-yellow-600/20 rounded-lg">
-                    <Network className="w-8 h-8 text-yellow-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-bold text-white mb-2">Nmap</h3>
-                    <span className="text-sm px-3 py-1 bg-yellow-600/20 text-yellow-400 rounded-full border border-yellow-500/30">
-                      Port Scanning
-                    </span>
-                  </div>
-                </div>
-                
-                <p className="text-gray-300 mb-4 leading-relaxed">
-                  Network exploration tool and security scanner. Discovers open ports, running services, service versions, 
-                  OS detection. Used in recursive scanning to identify exposed services and potential attack vectors.
-                </p>
-                
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Port Discovery:</strong> Scans common/all ports to identify exposed services
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Service Detection:</strong> -sV flag identifies exact service versions
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Scripts:</strong> NSE scripts for vulnerability detection and enumeration
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-6 p-4 bg-gray-900/50 rounded-lg border border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Example Command</p>
-                  <code className="text-sm text-yellow-400 font-mono">nmap -sV -p 80,443 example.com</code>
-                </div>
-              </div>
-
-              {/* Nikto */}
-              <div className="bg-gray-800/50 backdrop-blur-xl border border-gray-700 rounded-2xl p-8 hover:border-orange-500/50 transition-all">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="p-3 bg-orange-600/20 rounded-lg">
-                    <FileSearch className="w-8 h-8 text-orange-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-bold text-white mb-2">Nikto</h3>
-                    <span className="text-sm px-3 py-1 bg-orange-600/20 text-orange-400 rounded-full border border-orange-500/30">
-                      Web Vulnerability Scanner
-                    </span>
-                  </div>
-                </div>
-                
-                <p className="text-gray-300 mb-4 leading-relaxed">
-                  Web server scanner that tests for dangerous files, outdated software versions, 
-                  server misconfigurations, and 6700+ potentially dangerous files/CGIs. Comprehensive web application security assessment.
-                </p>
-                
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">File Detection:</strong> 6700+ checks for dangerous files, admin panels, backup files
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Version Checks:</strong> Identifies outdated server versions with known vulnerabilities
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">SSL Analysis:</strong> Checks for SSL/TLS issues and certificate problems
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-6 p-4 bg-gray-900/50 rounded-lg border border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Example Command</p>
-                  <code className="text-sm text-orange-400 font-mono">nikto -h https://example.com</code>
-                </div>
-              </div>
-
-              {/* testssl.sh */}
-              <div className="bg-gray-800/50 backdrop-blur-xl border border-gray-700 rounded-2xl p-8 hover:border-red-500/50 transition-all">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="p-3 bg-red-600/20 rounded-lg">
-                    <Lock className="w-8 h-8 text-red-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-bold text-white mb-2">testssl.sh</h3>
-                    <span className="text-sm px-3 py-1 bg-red-600/20 text-red-400 rounded-full border border-red-500/30">
-                      SSL/TLS Testing
-                    </span>
-                  </div>
-                </div>
-                
-                <p className="text-gray-300 mb-4 leading-relaxed">
-                  Comprehensive SSL/TLS configuration analyzer. Tests for protocol versions, cipher suites, 
-                  certificate validity, known vulnerabilities (Heartbleed, POODLE, etc.). Provides detailed TLS security assessment.
-                </p>
-                
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Protocol Tests:</strong> SSLv2, SSLv3, TLS 1.0/1.1/1.2/1.3 support and vulnerabilities
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Cipher Analysis:</strong> Weak ciphers, forward secrecy, encryption strength
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Certificate:</strong> Validity, chain, revocation status, trust issues
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-6 p-4 bg-gray-900/50 rounded-lg border border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Example Command</p>
-                  <code className="text-sm text-red-400 font-mono">testssl.sh https://example.com</code>
-                </div>
-              </div>
-
-              {/* WhatWeb */}
-              <div className="bg-gray-800/50 backdrop-blur-xl border border-gray-700 rounded-2xl p-8 hover:border-pink-500/50 transition-all">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="p-3 bg-pink-600/20 rounded-lg">
-                    <Eye className="w-8 h-8 text-pink-400" />
-                  </div>
-                  <div>
-                    <h3 className="text-2xl font-bold text-white mb-2">WhatWeb</h3>
-                    <span className="text-sm px-3 py-1 bg-pink-600/20 text-pink-400 rounded-full border border-pink-500/30">
-                      Web Fingerprinting
-                    </span>
-                  </div>
-                </div>
-                
-                <p className="text-gray-300 mb-4 leading-relaxed">
-                  Web technology identifier that recognizes web technologies including CMS, blogging platforms, 
-                  analytics packages, JavaScript libraries, web servers, and embedded devices. 1800+ plugins for identification.
-                </p>
-                
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Tech Stack:</strong> Identifies CMS (WordPress, Drupal), frameworks (React, Vue)
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Version Info:</strong> Detects specific versions of detected technologies
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2 text-sm">
-                    <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-                    <span className="text-gray-400">
-                      <strong className="text-white">Plugins:</strong> 1800+ identification plugins covering vast technology landscape
-                    </span>
-                  </div>
-                </div>
-
-                <div className="mt-6 p-4 bg-gray-900/50 rounded-lg border border-gray-700">
-                  <p className="text-xs text-gray-500 mb-2">Example Command</p>
-                  <code className="text-sm text-pink-400 font-mono">whatweb https://example.com</code>
+                  <p className="text-xs text-gray-500 mb-2">Integrated Tools</p>
+                  <code className="text-sm text-purple-400 font-mono">Subfinder, HTTPx, DNSx, Nuclei, FFuf, Nikto, SQLMap, WPScan + 20+ more</code>
                 </div>
               </div>
             </div>
@@ -625,8 +299,7 @@ export function About() {
                   </p>
                   <ul className="space-y-2 text-gray-400 ml-10">
                     <li>• Enter target domain in the search box</li>
-                    <li>• Select scan type: <strong className="text-white">Knockpy</strong> (DNS enumeration) or <strong className="text-white">Subfinder</strong> (OSINT subdomain discovery)</li>
-                    <li>• Click "Start Scan" to initiate the reconnaissance workflow</li>
+                    <li>• Click "Start HexStrike AI Scan" to initiate comprehensive reconnaissance</li>
                     <li>• Real-time terminal output appears as scan progresses</li>
                     <li>• Results are displayed as cards with subdomain details, risk scores, and findings</li>
                   </ul>
@@ -644,7 +317,7 @@ export function About() {
                     <li>• View scan statistics: total scans, subdomains discovered, vulnerabilities found</li>
                     <li>• Trend analysis with time-series charts showing scan history</li>
                     <li>• Severity distribution breakdown (critical, high, medium, low)</li>
-                    <li>• Filter data by scan type (Knockpy vs Subfinder)</li>
+                    <li>• Comprehensive HexStrike AI scanning insights and metrics</li>
                     <li>• Export reports as PDF for documentation</li>
                   </ul>
                 </div>
@@ -893,6 +566,5 @@ export function About() {
           </section>
         </div>
       </div>
-    </Layout>
   );
 }

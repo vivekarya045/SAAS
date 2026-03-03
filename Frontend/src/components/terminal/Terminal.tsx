@@ -44,23 +44,20 @@ export const Terminal: React.FC<TerminalProps> = ({ logs, isOpen, onClose, onMin
 
         {/* Terminal Body */}
         <div className="bg-black text-green-400 font-mono text-sm p-4 flex-1 overflow-auto min-h-64 max-h-96">
-          <div className="mb-2">
-            <span className="text-green-300">iitm-root@scanner:~$</span> <span className="text-white">Starting domain scan...</span>
-          </div>
           {logs.length === 0 ? (
             <div className="text-gray-500 italic animate-pulse">
-              <span className="text-green-300">iitm-root@scanner:~$</span> Waiting for logs...
+              Waiting for logs...
             </div>
           ) : (
             logs.map((line, index) => (
-              <div key={index} className="whitespace-pre-wrap leading-relaxed">
-                <span className="text-green-300">iitm-root@scanner:~$</span> <span className="text-green-400">{line}</span>
+              <div key={index} className="whitespace-pre-wrap leading-relaxed text-green-400">
+                {line}
               </div>
             ))
           )}
           {logs.length > 0 && (
-            <div className="text-green-300 animate-pulse">
-              iitm-root@scanner:~$ <span className="bg-green-400 w-2 h-4 inline-block"></span>
+            <div className="text-green-300 animate-pulse mt-2">
+              <span className="bg-green-400 w-2 h-4 inline-block"></span>
             </div>
           )}
         </div>

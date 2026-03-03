@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Plus, Trash2, Globe, Server, Link, Key, X, Eye } from 'lucide-react';
-import { Layout } from '../layout/Layout';
 import toast from 'react-hot-toast';
 import { API_CONFIG } from '../../config/api';
 
@@ -252,7 +251,7 @@ export default function AssetForm() {
   };
 
   return (
-    <Layout>
+    <>
       <div className="flex min-h-screen bg-[#1a1f3a]">
         {/* Sidebar with saved assets */}
         <div className="w-80 bg-[#252b48] border-r border-blue-900/30 p-6 overflow-y-auto">
@@ -639,6 +638,6 @@ export default function AssetForm() {
           </div>
         </div>
       )}
-    </Layout>
+    </>
   );
 }

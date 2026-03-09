@@ -7,6 +7,7 @@ services:
 
   # ── Layer 1: Presentation ──────────────────────────────────────────
   presentation:
+    image: ghcr.io/omjee73/cystar-frontend:latest
     build:
       context: ./services/presentation
       args:
@@ -23,6 +24,7 @@ services:
 
   # ── Layer 2: API Gateway ───────────────────────────────────────────
   api-gateway:
+    image: ghcr.io/omjee73/cystar-api-gateway:latest
     build:
       context: ./services/api-gateway
     container_name: cystar-api-gateway
@@ -47,6 +49,7 @@ services:
 
   # ── Layer 3: Processing / Orchestration (Celery Worker) ────────────
   celery-worker:
+    image: ghcr.io/omjee73/cystar-processing:latest
     build:
       context: ./services/processing
     container_name: cystar-celery-worker
@@ -74,6 +77,7 @@ services:
       - cystar-network
 
   celery-beat:
+    image: ghcr.io/omjee73/cystar-processing:latest
     build:
       context: ./services/processing
     container_name: cystar-celery-beat
@@ -98,6 +102,7 @@ services:
 
   # ── Layer 4: Scanning Engine ───────────────────────────────────────
   scanning-engine:
+    image: ghcr.io/omjee73/cystar-scanning-engine:latest
     build:
       context: ./services/scanning-engine
     container_name: cystar-scanning-engine
@@ -106,6 +111,9 @@ services:
       - "8888"
     environment:
       - PYTHONUNBUFFERED=1
+    volumes:
+      - nuclei-templates:/root/nuclei-templates
+      - scanning-data:/app/tracking
     dns:
       - 1.1.1.1
       - 8.8.8.8
@@ -201,6 +209,8 @@ services:
 volumes:
   mongo-data:
   redis-data:
+  nuclei-templates:
+  scanning-data:
   # ollama-data:
 
 networks:

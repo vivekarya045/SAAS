@@ -92,6 +92,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # ── Download ProjectDiscovery Go binaries at build time ────────────────
 COPY init_tools.py .
+COPY tool_tracker.py .
 COPY utils/ ./utils/
 RUN mkdir -p /app/tools/wordlists && python3 init_tools.py || true
 
@@ -101,10 +102,13 @@ COPY wordlists/ /app/tools/wordlists/
 # ── Copy application code ─────────────────────────────────────────────
 COPY app/ ./app/
 
+# ── Entrypoint: updates nuclei templates on start, then launches gunicorn ─
+COPY entrypoint.sh /app/entrypoint.sh
+RUN chmod +x /app/entrypoint.sh
+
 EXPOSE 8888
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD curl -f http://localhost:8888/health || exit 1
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8888", "--workers", "4", "--threads", "8", \
-     "--timeout", "300", "--graceful-timeout", "60", "app.hexstrike_server:app"]
+ENTRYPOINT ["/app/entrypoint.sh"]

@@ -34,6 +34,7 @@
 - [API Endpoints](#-api-endpoints)
 - [Scan Workflow](#-scan-workflow)
 - [Quick Start](#-quick-start)
+- [Docker Registry (ghcr.io)](#-docker-registry-ghcrio)
 - [Environment Variables](#-environment-variables)
 - [Frontend Pages & Components](#-frontend-pages--components)
 - [Database Schema](#-database-schema)
@@ -151,7 +152,7 @@ Browser (:80)
 | 6 | `mongo` | cystar-mongo | **27017** | mongo:7.0 | Primary database |
 | 7 | `redis` | cystar-redis | **6379** | redis:7-alpine | Task broker + cache |
 
-Network: `cystar-network` (bridge). Volumes: `mongo-data`, `redis-data`.
+Network: `cystar-network` (bridge). Volumes: `mongo-data`, `redis-data`, `nuclei-templates`, `scanning-data`.
 
 ---
 
@@ -165,6 +166,8 @@ Vulnerability_Scanner/
 ├── .gitignore
 ├── .dockerignore
 ├── README.md                         # ← This file
+├── VERSION                           # Current release version (e.g. 1.0.0)
+├── registry-push.ps1                 # PowerShell script: build, tag, push images to ghcr.io
 │
 ├── services/
 │   │
@@ -284,6 +287,8 @@ Vulnerability_Scanner/
 │   │   ├── Dockerfile                # python:3.12-slim + nmap, masscan, nikto, naabu, testssl
 │   │   ├── requirements.txt          # flask, gunicorn, aiohttp, requests
 │   │   ├── init_tools.py             # Build-time script: downloads 7 Go binaries
+│   │   ├── tool_tracker.py           # Standalone tool version & status tracker (runs on startup)
+│   │   ├── entrypoint.sh             # Startup: nuclei template update → tool tracker → gunicorn
 │   │   ├── app/
 │   │   │   ├── __init__.py
 │   │   │   └── hexstrike_server.py   # ~2200 lines: 8 Flask routes, AI engine, 19 tool runners
@@ -385,6 +390,7 @@ Vulnerability_Scanner/
 | **Server** | Gunicorn (4 workers, 8 threads, 300s timeout) |
 | **Binary Tools** | 7 Go binaries (ProjectDiscovery) downloaded at Docker build |
 | **System Tools** | nmap, masscan, nikto, testssl, dirsearch, wafw00f, whois |
+| **Nuclei Templates** | Auto-updated on every container start via `entrypoint.sh`, persisted in `nuclei-templates` volume |
 | **Parallelism** | ThreadPoolExecutor (8 workers per subdomain scan) |
 | **AI Engine** | Target classification, risk scoring, tech detection, tool selection |
 | **Port** | **8888** |
@@ -430,7 +436,7 @@ Config: 512MB maxmemory, `allkeys-lru` eviction, AOF persistence (`appendfsync e
 |---|------|---------|-------------|---------|
 | 1 | **subfinder** | v2.6.3 | projectdiscovery/subfinder | Passive + active subdomain enumeration (recursive, all sources) |
 | 2 | **httpx** | v1.3.7 | projectdiscovery/httpx | HTTP probing: status codes, titles, TLS, tech detection, CDN, CNAME |
-| 3 | **nuclei** | v3.1.5 | projectdiscovery/nuclei | Template-based vuln scanning: CVE detection, misconfigs, exposures |
+| 3 | **nuclei** | v3.1.5 | projectdiscovery/nuclei | Template-based vuln scanning: CVE detection, misconfigs, exposures. Templates auto-updated on container start and persisted via Docker volume |
 | 4 | **dnsx** | v1.2.3 | projectdiscovery/dnsx | DNS resolution & validation: A records, TTL, resolver info |
 | 5 | **ffuf** | v2.1.0 | ffuf/ffuf | Web fuzzing & directory brute-force (auto-calibration, wordlist) |
 | 6 | **naabu** | v2.3.4 | projectdiscovery/naabu | Fast port scanning: SYN/CONNECT, top 1000 ports, rate 1000/s |
@@ -743,6 +749,170 @@ docker compose down -v
 
 # Check container status
 docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+```
+
+---
+
+## 📦 Docker Registry (ghcr.io)
+
+All Cystar Docker images are published to **GitHub Container Registry** (`ghcr.io`) for easy deployment on any machine without rebuilding.
+
+### Registry Details
+
+| Item | Value |
+|------|-------|
+| **Registry** | `ghcr.io` (GitHub Container Registry) |
+| **Owner** | `omjee73` |
+| **Image Prefix** | `ghcr.io/omjee73/` |
+| **Version File** | `VERSION` (project root) |
+| **Push Script** | `registry-push.ps1` (PowerShell) |
+| **Packages URL** | https://github.com/omjee73?tab=packages |
+
+### Published Images
+
+| # | Image Name | Service(s) | Size | Dockerfile |
+|---|------------|------------|------|------------|
+| 1 | `ghcr.io/omjee73/cystar-frontend` | presentation | ~77 MB | `services/presentation/Dockerfile` |
+| 2 | `ghcr.io/omjee73/cystar-api-gateway` | api-gateway | ~263 MB | `services/api-gateway/Dockerfile` |
+| 3 | `ghcr.io/omjee73/cystar-processing` | celery-worker, celery-beat | ~442 MB | `services/processing/Dockerfile` |
+| 4 | `ghcr.io/omjee73/cystar-scanning-engine` | scanning-engine | ~1.5 GB | `services/scanning-engine/Dockerfile` |
+
+> **Note:** `celery-worker` and `celery-beat` share the same `cystar-processing` image — only the CMD differs.
+
+### Tagging Strategy
+
+Each image gets **two tags** on every push:
+
+| Tag | Example | Purpose |
+|-----|---------|---------|
+| `v<VERSION>` | `v1.0.0` | Immutable version tag — never overwritten |
+| `latest` | `latest` | Always points to the newest push |
+
+Version is read from the `VERSION` file (project root). Override with `-Version "1.1.0"`.
+
+### Pull Images (Deploy on Any Machine)
+
+To deploy **without building** — just pull pre-built images:
+
+```bash
+# Login to ghcr.io (needs a GitHub PAT with read:packages scope)
+echo YOUR_GITHUB_PAT | docker login ghcr.io -u omjee73 --password-stdin
+
+# Pull all images
+docker compose pull
+
+# Start everything
+docker compose up -d
+```
+
+Or pull individual images:
+
+```bash
+# Pull specific image (latest)
+docker pull ghcr.io/omjee73/cystar-frontend:latest
+docker pull ghcr.io/omjee73/cystar-api-gateway:latest
+docker pull ghcr.io/omjee73/cystar-processing:latest
+docker pull ghcr.io/omjee73/cystar-scanning-engine:latest
+
+# Pull specific version
+docker pull ghcr.io/omjee73/cystar-scanning-engine:v1.0.0
+```
+
+### Push Images (registry-push.ps1)
+
+The `registry-push.ps1` PowerShell script handles building, tagging, and pushing all images.
+
+**Prerequisites:**
+- Docker Desktop running
+- GitHub Personal Access Token (PAT) with `write:packages` + `read:packages` scope
+- Create PAT at: https://github.com/settings/tokens/new
+
+**Available Commands:**
+
+```powershell
+# Step 1: Login to ghcr.io (interactive — prompts for PAT securely)
+.\registry-push.ps1 login
+
+# Step 2: Build + Tag + Push all 4 images
+.\registry-push.ps1 push
+
+# Push with a specific version (also updates VERSION file)
+.\registry-push.ps1 push -Version "1.1.0"
+
+# Push only one service
+.\registry-push.ps1 push -Service scanning-engine
+.\registry-push.ps1 push -Service frontend
+.\registry-push.ps1 push -Service api-gateway
+.\registry-push.ps1 push -Service processing
+
+# Build + Tag only (no push to registry)
+.\registry-push.ps1 build
+
+# List all local Cystar images with tags and sizes
+.\registry-push.ps1 list
+```
+
+**Script Parameters:**
+
+| Parameter | Values | Default | Description |
+|-----------|--------|---------|-------------|
+| `Action` | `push`, `login`, `build`, `list` | `push` | What operation to perform |
+| `-Version` | e.g. `"1.1.0"` | reads `VERSION` file | Override version tag |
+| `-Service` | `frontend`, `api-gateway`, `scanning-engine`, `processing` | all | Push only one service |
+
+### Typical Workflow
+
+```powershell
+# 1. Make code changes
+# 2. Update VERSION file (e.g. 1.0.0 → 1.1.0)
+# 3. Login (only needed once per session)
+.\registry-push.ps1 login
+
+# 4. Build + Push all images
+.\registry-push.ps1 push
+
+# 5. Verify on GitHub
+#    Visit: https://github.com/omjee73?tab=packages
+
+# 6. Logout (security)
+docker logout ghcr.io
+```
+
+### Deploy on a New Machine
+
+```bash
+# 1. Clone the repo
+git clone https://github.com/Omjee73/Vulnerability_Scanner.git
+cd Vulnerability_Scanner
+
+# 2. Create .env file with your secrets
+cp .env.example .env   # edit with your values
+
+# 3. Login to ghcr.io
+echo YOUR_GITHUB_PAT | docker login ghcr.io -u omjee73 --password-stdin
+
+# 4. Pull pre-built images + start
+docker compose pull
+docker compose up -d
+
+# 5. Access at http://localhost
+```
+
+No need to build anything — all images are pre-built and pulled from the registry.
+
+### Making Images Public
+
+By default GitHub packages are **private**. To make them public (no PAT needed to pull):
+
+1. Go to https://github.com/omjee73?tab=packages
+2. Click on each package (e.g. `cystar-frontend`)
+3. Click **Package settings** (right sidebar)
+4. Scroll to **Danger Zone** → **Change visibility** → **Public**
+5. Repeat for all 4 packages
+
+Once public, anyone can pull without authentication:
+```bash
+docker pull ghcr.io/omjee73/cystar-frontend:latest
 ```
 
 ---

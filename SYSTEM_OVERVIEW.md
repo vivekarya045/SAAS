@@ -2,13 +2,13 @@
 
 ## 1. Docker Images & Layers
 
-| Image | Size | Layers | Base | Storage |
-|-------|------|--------|------|---------|
-| `vulnerability_scanner-presentation` | ~77 MB | 24 | nginx:1.27-alpine (multi-stage, Node 22 builder) | Local Docker volume |
-| `vulnerability_scanner-api-gateway` | ~263 MB | 20 | python:3.12-slim | Local Docker volume |
-| `vulnerability_scanner-scanning-engine` | ~1.55 GB | 28 | python:3.12-slim + apt (nmap, masscan, git, nikto, testssl, ruby, etc.) | Local Docker volume |
-| `vulnerability_scanner-celery-worker` | ~442 MB | 18 | python:3.12-slim | Local Docker volume |
-| `vulnerability_scanner-celery-beat` | ~442 MB | 18 | Same as worker, different CMD | Local Docker volume |
+| Image | Registry Image | Size | Layers | Base | Storage |
+|-------|----------------|------|--------|------|---------|
+| `vulnerability_scanner-presentation` | `ghcr.io/omjee73/cystar-frontend` | ~77 MB | 24 | nginx:1.27-alpine (multi-stage, Node 22 builder) | Local + ghcr.io |
+| `vulnerability_scanner-api-gateway` | `ghcr.io/omjee73/cystar-api-gateway` | ~263 MB | 20 | python:3.12-slim | Local + ghcr.io |
+| `vulnerability_scanner-scanning-engine` | `ghcr.io/omjee73/cystar-scanning-engine` | ~1.55 GB | 28 | python:3.12-slim + apt (nmap, masscan, git, nikto, testssl, ruby, etc.) | Local + ghcr.io |
+| `vulnerability_scanner-celery-worker` | `ghcr.io/omjee73/cystar-processing` | ~442 MB | 18 | python:3.12-slim | Local + ghcr.io |
+| `vulnerability_scanner-celery-beat` | `ghcr.io/omjee73/cystar-processing` | ~442 MB | 18 | Same as worker, different CMD | Local + ghcr.io |
 
 ### Har Image Ke Andar Kya Hai
 
@@ -82,7 +82,7 @@
 | `mongo-data` → `/data/db` | cystar-mongo (mongo:7.0) | Scan results, user data, sessions |
 | `redis-data` → `/data` | cystar-redis (redis:7-alpine) | Celery broker + result backend, SSE logs, rate limiting |
 
-> Image layers Docker ke local storage engine me store hote hai (`\\wsl$\docker-desktop-data\` Windows pe, `/var/lib/docker/` Linux pe). Named volumes Docker ke volume directory me persist karte hai. **Koi data kisi external cloud ya third-party storage me nahi jaata.**
+> Image layers Docker ke local storage engine me store hote hai (`\\wsl$\docker-desktop-data\` Windows pe, `/var/lib/docker/` Linux pe). Named volumes Docker ke volume directory me persist karte hai. **Saari images GitHub Container Registry (`ghcr.io/omjee73/`) pe bhi published hai.** Pull karne ke liye: `docker compose pull`. Registry manage karne ke liye `registry-push.ps1` script use karo.
 
 ---
 

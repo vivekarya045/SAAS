@@ -1,166 +1,208 @@
+# ══════════════════════════════════════════════════════════════════════
+# Cystar Vulnerability Scanner — Production Docker Compose
+# 6-Layer Microservices Architecture
+# ══════════════════════════════════════════════════════════════════════
+
 services:
-  backend:
+
+  # ── Layer 1: Presentation ──────────────────────────────────────────
+  presentation:
     build:
-      context: .
-      dockerfile: Dockerfile.backend
-    container_name: flask-backend
+      context: ./services/presentation
+      args:
+        VITE_API_URL: http://localhost:4000
+    container_name: cystar-frontend
     ports:
-      - "5000:5000"
-    volumes:
-      - ./Backend:/app
-      - ./subfinder.config.yaml:/root/.config/subfinder/config.yaml:ro
-      - ./subfinder.wordlist.txt:/root/.config/subfinder/wordlist.txt:ro
-    restart: unless-stopped
+      - "80:80"
     depends_on:
-      - mongo
-      - redis
-<<<<<<< Updated upstream
-      - zap
-=======
-      - hexstrike-server
->>>>>>> Stashed changes
+      api-gateway:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - cystar-network
+
+  # ── Layer 2: API Gateway ───────────────────────────────────────────
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+    container_name: cystar-api-gateway
+    ports:
+      - "4000:4000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     env_file:
       - .env
     environment:
-      - MONGO_URI=mongodb://mongo:27017/
+      - MONGO_URI=mongodb://mongo:27017/cystar_db
+      - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0
-<<<<<<< Updated upstream
-      - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
-      - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
-      - ZAP_ADDRESS=zap
-=======
-      - HEXSTRIKE_URL=http://hexstrike-server:8888
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
->>>>>>> Stashed changes
-
-  frontend:
-    build:
-      context: .
-      dockerfile: Dockerfile.frontend
-    container_name: react-frontend
-    ports:
-      - "5173:5173"
-    volumes:
-      - ./Frontend:/app
-      - /app/node_modules
-    depends_on:
-      - backend
+      - HEXSTRIKE_URL=http://scanning-engine:8888
+      # - INTELLIGENCE_URL=http://hexstrike-intelligence:8889  # DISABLED: Ollama not in use
     restart: unless-stopped
-    environment:
-      - CHOKIDAR_USEPOLLING=true
+    networks:
+      - cystar-network
 
-  mongo:
-    image: mongo:7.0
-    container_name: mongo-db
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongo-data:/data/db
-    restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    container_name: redis
-    ports:
-      - "6379:6379"
-    restart: unless-stopped
-
+  # ── Layer 3: Processing / Orchestration (Celery Worker) ────────────
   celery-worker:
     build:
-      context: .
-      dockerfile: Dockerfile.backend
-    container_name: celery-worker
-    command: celery -A tasks worker --loglevel=info
-    volumes:
-      - ./Backend:/app
-      - ./subfinder.config.yaml:/root/.config/subfinder/config.yaml:ro
-      - ./subfinder.wordlist.txt:/root/.config/subfinder/wordlist.txt:ro
+      context: ./services/processing
+    container_name: cystar-celery-worker
     depends_on:
-      - redis
-      - mongo
-      - hexstrike-server
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      scanning-engine:
+        condition: service_healthy
     env_file:
       - .env
     environment:
-      - MONGO_URI=mongodb://mongo:27017/
+      - MONGO_URI=mongodb://mongo:27017/cystar_db
       - CELERY_BROKER_URL=redis://redis:6379/0
-<<<<<<< Updated upstream
-      - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
-      - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
-      - ZAP_ADDRESS=zap
-=======
-      - HEXSTRIKE_URL=http://hexstrike-server:8888
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - HEXSTRIKE_URL=http://scanning-engine:8888
+      # - INTELLIGENCE_URL=http://hexstrike-intelligence:8889  # DISABLED: Ollama not in use
+      - REDIS_URL=redis://redis:6379/0
     dns:
       - 1.1.1.1
       - 8.8.8.8
->>>>>>> Stashed changes
     restart: unless-stopped
+    networks:
+      - cystar-network
 
   celery-beat:
     build:
-      context: .
-      dockerfile: Dockerfile.backend
-    container_name: celery-beat
-    command: celery -A tasks beat --loglevel=info
-    volumes:
-      - ./Backend:/app
-      - ./subfinder.config.yaml:/root/.config/subfinder/config.yaml:ro
-      - ./subfinder.wordlist.txt:/root/.config/subfinder/wordlist.txt:ro
+      context: ./services/processing
+    container_name: cystar-celery-beat
+    command: ["celery", "-A", "tasks", "beat", "--loglevel=info"]
     depends_on:
-      - redis
-      - mongo
-      - celery-worker
+      redis:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      celery-worker:
+        condition: service_started
     env_file:
       - .env
     environment:
-      - MONGO_URI=mongodb://mongo:27017/
+      - MONGO_URI=mongodb://mongo:27017/cystar_db
       - CELERY_BROKER_URL=redis://redis:6379/0
-      - SUBFINDER_CONFIG=/root/.config/subfinder/config.yaml
-      - SUBFINDER_WORDLIST=/root/.config/subfinder/wordlist.txt
-      - ZAP_ADDRESS=zap
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - REDIS_URL=redis://redis:6379/0
     restart: unless-stopped
+    networks:
+      - cystar-network
 
-  hexstrike-server:
+  # ── Layer 4: Scanning Engine ───────────────────────────────────────
+  scanning-engine:
     build:
-      context: ./Backend/hexstrike_integration
-      dockerfile: Dockerfile.hexstrike
-    container_name: hexstrike-server
-    ports:
-      - "8888:8888"
-    volumes:
-      - ./Backend/hexstrike_integration:/app
-      - ./Backend/tools:/app/tools  # Mount tools directory for real tool execution
-    restart: unless-stopped
+      context: ./services/scanning-engine
+    container_name: cystar-scanning-engine
+    # Port 8888 only accessible within Docker network (no host exposure)
+    expose:
+      - "8888"
     environment:
       - PYTHONUNBUFFERED=1
     dns:
       - 1.1.1.1
       - 8.8.8.8
-
-  zap:
-    image: ghcr.io/zaproxy/zaproxy:stable
-    container_name: zap
-    ports:
-      - "8080:8080"
-    command: zap.sh -daemon -host 0.0.0.0 -port 8080 -config api.addrs.addr.name=.* -config api.addrs.addr.regex=true -config api.key=o4cokup1pink0m7d2pneebkk0v
     restart: unless-stopped
+    networks:
+      - cystar-network
 
-  ollama:
-    image: ollama/ollama:latest
-    container_name: ollama
-    ports:
-      - "11434:11434"
+  # ── Layer 5: HexStrike Intelligence (AI Analysis) — DISABLED ──────
+  # Ollama-based risk analysis is not in use. Uncomment when ready.
+  # hexstrike-intelligence:
+  #   build:
+  #     context: ./services/hexstrike-intelligence
+  #   container_name: cystar-intelligence
+  #   ports:
+  #     - "8889:8889"
+  #   depends_on:
+  #     - ollama
+  #   environment:
+  #     - PYTHONUNBUFFERED=1
+  #     - OLLAMA_HOST=http://ollama:11434
+  #     - OLLAMA_MODEL=mistral
+  #   dns:
+  #     - 1.1.1.1
+  #     - 8.8.8.8
+  #   restart: unless-stopped
+  #   networks:
+  #     - cystar-network
+
+  # ── Layer 6: Data Layer ────────────────────────────────────────────
+  mongo:
+    image: mongo:7.0
+    container_name: cystar-mongo
+    # Port only accessible within Docker network (no host exposure)
+    expose:
+      - "27017"
+    # NOTE: For fresh deployments, uncomment these to enable MongoDB auth:
+    # environment:
+    #   - MONGO_INITDB_ROOT_USERNAME=${MONGO_ROOT_USER:-cystar_admin}
+    #   - MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASS:-Ch4ng3M3_Str0ng!}
+    #   - MONGO_INITDB_DATABASE=cystar_db
+    # Then update MONGO_URI in api-gateway, celery-worker, celery-beat:
+    #   mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASS}@mongo:27017/cystar_db?authSource=admin
     volumes:
-      - ollama-data:/root/.ollama
+      - mongo-data:/data/db
+      - ./services/data/mongo/init-db.js:/docker-entrypoint-initdb.d/init-db.js:ro
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh --quiet
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
-    environment:
-      - OLLAMA_HOST=0.0.0.0:11434
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
+    networks:
+      - cystar-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: cystar-redis
+    # Port only accessible within Docker network (no host exposure)
+    expose:
+      - "6379"
+    volumes:
+      - redis-data:/data
+      - ./services/data/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - cystar-network
+
+  # ── Ollama LLM — DISABLED ──────────────────────────────────────────
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: cystar-ollama
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama-data:/root/.ollama
+  #   environment:
+  #     - OLLAMA_HOST=0.0.0.0:11434
+  #   dns:
+  #     - 1.1.1.1
+  #     - 8.8.8.8
+  #   restart: unless-stopped
+  #   networks:
+  #     - cystar-network
 
 volumes:
   mongo-data:
-  ollama-data:
+  redis-data:
+  # ollama-data:
+
+networks:
+  cystar-network:
+    driver: bridge

@@ -7,6 +7,9 @@ import SubdomainCardSubfinder from './SubdomainCardSubfinder';
 import { Terminal } from '@/components/terminal/Terminal';
 
 const API_BASE_URL = API_CONFIG.baseURL;
+const STREAM_RECONNECT_MAX_ATTEMPTS = 0; // 0 => unlimited
+const RESULT_POLL_MAX_ATTEMPTS = 0; // 0 => unlimited
+const RESULT_POLL_INTERVAL_MS = 5000;
 
 const HexStrikeScan = () => {
   const location = useLocation();
@@ -25,6 +28,7 @@ const HexStrikeScan = () => {
   const [elapsedTime, setElapsedTime] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hasAutoStarted = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
 
   // Auto-start scan when domain comes from home page, or load latest scan
   useEffect(() => {
@@ -74,6 +78,7 @@ const HexStrikeScan = () => {
     setLogs([]);
     setShowTerminal(true);
     setRiskAnalysisComplete(false);
+    reconnectAttemptsRef.current = 0;
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/scans/hexstrike`, {
@@ -133,25 +138,67 @@ const HexStrikeScan = () => {
     };
 
     eventSource.onerror = () => {
-      setLogs(prev => [...prev, '⚠️ Stream interrupted — fetching results...']);
       eventSource.close();
-      setTimeout(() => fetchScanResults(scanId), 3000);
+
+      if (!scanning) {
+        return;
+      }
+
+      reconnectAttemptsRef.current += 1;
+      const attempt = reconnectAttemptsRef.current;
+
+      const canRetry = STREAM_RECONNECT_MAX_ATTEMPTS === 0 || attempt <= STREAM_RECONNECT_MAX_ATTEMPTS;
+
+      if (canRetry) {
+        const retryMs = Math.min(2000 * attempt, 10000);
+        const suffix = STREAM_RECONNECT_MAX_ATTEMPTS > 0
+          ? ` (attempt ${attempt}/${STREAM_RECONNECT_MAX_ATTEMPTS})`
+          : ` (attempt ${attempt})`;
+        setLogs(prev => [...prev, `⚠️ Stream interrupted — reconnecting${suffix}...`]);
+        setTimeout(() => streamScanLogs(scanId), retryMs);
+        return;
+      }
+
+      setLogs(prev => [...prev, '⚠️ Stream unavailable — switching to result polling...']);
+      pollForResults(scanId);
     };
   };
 
-  const fetchScanResults = async (scanId: string) => {
+  const pollForResults = async (scanId: string, maxAttempts = RESULT_POLL_MAX_ATTEMPTS, intervalMs = RESULT_POLL_INTERVAL_MS) => {
+    let attempts = 0;
+    while (maxAttempts === 0 || attempts < maxAttempts) {
+      const done = await fetchScanResults(scanId, true);
+      if (done) return;
+      attempts += 1;
+      await new Promise(resolve => setTimeout(resolve, intervalMs));
+    }
+
+    setScanning(false);
+    setError('Scan is taking longer than expected. Please refresh and check latest scan.');
+  };
+
+  const fetchScanResults = async (scanId: string, keepPolling = false) => {
     try {
       const response = await fetch(`${API_BASE_URL}/api/scans/hexstrike/${scanId}/results`, {
         credentials: 'include',
       });
       if (response.ok) {
         const data = await response.json();
+        const status = data?.scan?.status;
+
+        if (keepPolling && status !== 'completed' && status !== 'failed') {
+          return false;
+        }
+
         setResults(data);
         setScanning(false);
-        setRiskAnalysisComplete(true);
+        setRiskAnalysisComplete(status === 'completed');
+        return true;
       }
+      return false;
     } catch (err) {
       console.error('Failed to fetch results:', err);
+      return false;
     }
   };
 

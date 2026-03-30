@@ -122,9 +122,11 @@ def stream_hexstrike_scan(scan_id):
         redis_client = redis_module.Redis.from_url(redis_url, decode_responses=True)
         redis_key = f"scan_logs:{scan_id}"
 
+        stream_started_at = time.time()
         last_sent = time.time()
         last_log_index = 0
-        max_duration = 600  # 10 min
+        # 0 (default) means no stream timeout; set env HEXSTRIKE_STREAM_MAX_DURATION_SEC to enforce one.
+        max_duration = int(os.getenv("HEXSTRIKE_STREAM_MAX_DURATION_SEC", "0") or 0)
 
         yield ": connected\n\n"
 
@@ -157,13 +159,20 @@ def stream_hexstrike_scan(scan_id):
                 yield ": heartbeat\n\n"
                 last_sent = time.time()
 
-            if time.time() - (time.time() - max_duration) < 0:
+            if max_duration > 0 and (time.time() - stream_started_at > max_duration):
                 yield "data: " + json.dumps({"type": "done", "message": "Stream timeout"}) + "\n\n"
                 break
 
             time.sleep(1)
 
-    return Response(generate(), mimetype="text/event-stream")
+    return Response(
+        generate(),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @scans_bp.route("/api/scans/hexstrike/<scan_id>/results", methods=["GET"])

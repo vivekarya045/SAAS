@@ -23,4 +23,4 @@ EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -f http://localhost:4000/health || exit 1
 
-CMD ["gunicorn", "--bind", "0.0.0.0:4000", "--workers", "4", "--timeout", "600", "--keep-alive", "5", "app.main:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:4000", "--workers", "4", "--worker-class", "gthread", "--threads", "8", "--timeout", "0", "--graceful-timeout", "30", "--keep-alive", "75", "app.main:app"]

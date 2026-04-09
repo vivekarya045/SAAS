@@ -268,6 +268,52 @@ export default function ReconDashboard() {
       
       const timestamp = Date.now();
       const url = `${API_CONFIG.baseURL}${API_CONFIG.endpoints.statistics}?_t=${timestamp}`;
+
+      const fetchScansFallback = async () => {
+        const scansUrl = `${API_CONFIG.baseURL}${API_CONFIG.endpoints.hexstrikeScan}?limit=20&_t=${Date.now()}`;
+        const scansRes = await fetch(scansUrl, {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+          }
+        });
+
+        if (!scansRes.ok) {
+          setTrendData([]);
+          return;
+        }
+
+        const scansData = await scansRes.json();
+        const scans = Array.isArray(scansData?.scans) ? scansData.scans : [];
+        const completedStatuses = new Set(['completed', 'complete', 'success', 'succeeded', 'done', 'finished']);
+        const fallback = scans
+          .filter((s: any) => s && completedStatuses.has(String(s.status || '').toLowerCase()))
+          .map((s: any) => {
+            const dtRaw = s.completed_at || s.updated_at || s.started_at || s.created_at;
+            const parsed = dtRaw ? new Date(dtRaw) : new Date();
+            const dt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+            const count = Number(
+              s.total_subdomains ??
+              s.subdomains ??
+              s.total_results ??
+              s.results_count ??
+              s.count ??
+              0
+            );
+            return {
+              date: dt.toLocaleString('en-US', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }),
+              subdomains: Number.isFinite(count) ? count : 0,
+              scanned_at_clean: dt.toISOString(),
+            };
+          })
+          .sort((a: any, b: any) => new Date(a.scanned_at_clean).getTime() - new Date(b.scanned_at_clean).getTime());
+
+        setTrendData(fallback);
+      };
       
       console.log('🔄 Fetching HexStrike statistics:', url);
       
@@ -282,12 +328,9 @@ export default function ReconDashboard() {
       });
 
       if (!res.ok) {
-        if (res.status === 404) {
-          console.log('⚠️ No statistics found');
-          setTrendData([]);
-          return;
-        }
-        throw new Error(`HTTP ${res.status}`);
+        console.log(`⚠️ Statistics API unavailable (${res.status}), using scans fallback`);
+        await fetchScansFallback();
+        return;
       }
 
       const result = await res.json();
@@ -299,16 +342,23 @@ export default function ReconDashboard() {
       const normalized = Array.isArray(trendArray) 
         ? trendArray.map(item => ({
             ...item,
-            subdomains: item.subdomains ?? item.scans ?? item.count ?? 0,
-            scanned_at_clean: item.date || item.scanned_at_clean || new Date().toISOString()
+            subdomains: Number(item.subdomains ?? item.scans ?? item.count ?? item.total_subdomains ?? 0) || 0,
+            scanned_at_clean: item.scanned_at_clean || item.completed_at || item.created_at || item.date || new Date().toISOString()
           }))
+          .sort((a, b) => new Date(a.scanned_at_clean).getTime() - new Date(b.scanned_at_clean).getTime())
         : [];
       
       if (normalized.length > 0) {
         setTrendData(normalized);
       } else {
-        // Fallback: build trend points from recent scan metadata.
-        const scansUrl = `${API_CONFIG.baseURL}${API_CONFIG.endpoints.hexstrikeScan}?limit=20&_t=${timestamp}`;
+        await fetchScansFallback();
+      }
+      setGraphKey(Date.now());
+      console.log(`📊 Graph updated with ${normalized.length} points`);
+    } catch (err) {
+      console.error('❌ Trend fetch error:', err);
+      try {
+        const scansUrl = `${API_CONFIG.baseURL}${API_CONFIG.endpoints.hexstrikeScan}?limit=20&_t=${Date.now()}`;
         const scansRes = await fetch(scansUrl, {
           method: 'GET',
           credentials: 'include',
@@ -319,31 +369,40 @@ export default function ReconDashboard() {
             'Expires': '0'
           }
         });
-        if (scansRes.ok) {
+
+        if (!scansRes.ok) {
+          setTrendData([]);
+        } else {
           const scansData = await scansRes.json();
           const scans = Array.isArray(scansData?.scans) ? scansData.scans : [];
+          const completedStatuses = new Set(['completed', 'complete', 'success', 'succeeded', 'done', 'finished']);
           const fallback = scans
-            .filter((s: any) => s && s.status === 'completed')
+            .filter((s: any) => s && completedStatuses.has(String(s.status || '').toLowerCase()))
             .map((s: any) => {
-              const dtRaw = s.completed_at || s.created_at;
-              const dt = dtRaw ? new Date(dtRaw) : new Date();
+              const dtRaw = s.completed_at || s.updated_at || s.started_at || s.created_at;
+              const parsed = dtRaw ? new Date(dtRaw) : new Date();
+              const dt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+              const count = Number(
+                s.total_subdomains ??
+                s.subdomains ??
+                s.total_results ??
+                s.results_count ??
+                s.count ??
+                0
+              );
               return {
                 date: dt.toLocaleString('en-US', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }),
-                subdomains: Number(s.total_subdomains ?? 0),
+                subdomains: Number.isFinite(count) ? count : 0,
                 scanned_at_clean: dt.toISOString(),
               };
             })
-            .reverse();
+            .sort((a: any, b: any) => new Date(a.scanned_at_clean).getTime() - new Date(b.scanned_at_clean).getTime());
           setTrendData(fallback);
-        } else {
-          setTrendData([]);
         }
+      } catch (fallbackErr) {
+        console.error('❌ Fallback trend fetch error:', fallbackErr);
+        setTrendData([]);
       }
-      setGraphKey(Date.now());
-      console.log(`📊 Graph updated with ${normalized.length} points`);
-    } catch (err) {
-      console.error('❌ Trend fetch error:', err);
-      setTrendData([]);
     } finally {
       setTrendLoading(false);
     }

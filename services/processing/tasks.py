@@ -97,11 +97,17 @@ def hexstrike_scan(self, scan_id: str, domain: str):
             )
             db.subdomain_results.insert_one(result)
             stored += 1
+            nuclei_ran = bool((result.get("tool_outputs") or {}).get("nuclei"))
+            nuclei_vulns = len([v for v in (result.get("vulnerabilities") or []) if isinstance(v, dict) and v.get("tool") == "nuclei"])
+            sqlmap_state = "SKIPPED" if (result.get("sqlmap") or {}).get("skipped") else "RUN"
+            wpscan_state = "SKIPPED" if (result.get("wpscan") or {}).get("skipped") else "RUN"
             task_logger.info(
                 f"Stored [{stored}/{len(results)}] {result.get('subdomain')} — "
                 f"HTTP {result.get('httpx_status_code', 0)} | "
                 f"{len(result.get('vulnerabilities', []))} vulns | "
-                f"{len(result.get('open_ports', []) or result.get('ports', []))} ports"
+                f"{len(result.get('open_ports', []) or result.get('ports', []))} ports | "
+                f"Nuclei:{'RUN' if nuclei_ran else 'NO-OUTPUT'}({nuclei_vulns}) | "
+                f"SQLMap:{sqlmap_state} | WPScan:{wpscan_state}"
             )
 
         if skipped_nxdomain > 0:

@@ -304,7 +304,41 @@ export default function ReconDashboard() {
           }))
         : [];
       
-      setTrendData(normalized);
+      if (normalized.length > 0) {
+        setTrendData(normalized);
+      } else {
+        // Fallback: build trend points from recent scan metadata.
+        const scansUrl = `${API_CONFIG.baseURL}${API_CONFIG.endpoints.hexstrikeScan}?limit=20&_t=${timestamp}`;
+        const scansRes = await fetch(scansUrl, {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+          }
+        });
+        if (scansRes.ok) {
+          const scansData = await scansRes.json();
+          const scans = Array.isArray(scansData?.scans) ? scansData.scans : [];
+          const fallback = scans
+            .filter((s: any) => s && s.status === 'completed')
+            .map((s: any) => {
+              const dtRaw = s.completed_at || s.created_at;
+              const dt = dtRaw ? new Date(dtRaw) : new Date();
+              return {
+                date: dt.toLocaleString('en-US', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }),
+                subdomains: Number(s.total_subdomains ?? 0),
+                scanned_at_clean: dt.toISOString(),
+              };
+            })
+            .reverse();
+          setTrendData(fallback);
+        } else {
+          setTrendData([]);
+        }
+      }
       setGraphKey(Date.now());
       console.log(`📊 Graph updated with ${normalized.length} points`);
     } catch (err) {

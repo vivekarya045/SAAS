@@ -169,6 +169,71 @@ def _truncate_output(output: str, limit: int = 8000) -> str:
     return output if len(output) <= limit else output[:limit] + "\n...[truncated]"
 
 
+_ANSI_ESCAPE_RE = re.compile(r'\x1B\[[0-?]*[ -/]*[@-~]')
+
+
+def _sanitize_technology_entries(entries: list) -> list:
+    """Keep only clean technology labels; drop ANSI noise, URLs, IPs, and header tokens."""
+    cleaned = []
+    seen = set()
+
+    for entry in entries or []:
+        if not isinstance(entry, str):
+            continue
+
+        value = _ANSI_ESCAPE_RE.sub("", entry)
+        value = re.sub(r'[\x00-\x1f\x7f]', '', value)
+        value = re.sub(r'^\s*m\s+', '', value, flags=re.IGNORECASE)
+        value = re.sub(r'\s+', ' ', value).strip(" \t\r\n\"'`|,;")
+        if not value or len(value) < 2:
+            continue
+
+        lower = value.lower()
+
+        # Drop non-technology noise often leaked by scanner stdout parsing.
+        if lower.startswith(("http://", "https://", "/")):
+            continue
+        if re.fullmatch(r'\d{1,3}(?:\.\d{1,3}){3}', value):
+            continue
+        if "just a moment" in lower:
+            continue
+        # Drop raw DNS output lines (A/AAAA/CNAME/etc.) and dig pseudo section noise.
+        if lower.startswith(";;") or "opt pseudosection" in lower or lower.startswith("edns:"):
+            continue
+        if re.search(r'\b(?:in)\s+(?:a|aaaa|cname|mx|ns|txt|soa|srv|caa)\b', lower):
+            continue
+        # Drop country/header-policy and browser-directive noise.
+        if re.fullmatch(r'[A-Z]{2,}(?:\s+[A-Z]{2,})+', value) and len(value) > 5:
+            continue
+        if lower in {
+            "sameorigin", "ie=edge", "cf-mitigated", "critical-ch",
+            "origin-agent-cluster", "permissions-policy", "referrer-policy",
+            "cross-origin-embedder-policy", "cross-origin-opener-policy",
+            "cross-origin-resource-policy", "x-content-type-options", "server-timing"
+        }:
+            continue
+        if "max-age=" in lower and ("includesubdomains" in lower or "preload" in lower):
+            continue
+        if value.count(",") >= 3 and "-" in value:
+            continue
+        if ";" in value and "=" in value:
+            continue
+        if "@" in value and "." in value:
+            continue
+        if lower in {"redirecting...", "redirecting", "none", "unknown", "text/javascript"}:
+            continue
+        if lower.startswith("x-") and " " not in value and ":" not in value:
+            continue
+
+        key = lower
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(value)
+
+    return cleaned
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Protocol detection cache
 # ──────────────────────────────────────────────────────────────────────
@@ -692,6 +757,8 @@ def scan_subdomain():
         if not tools or set(tools) <= {'httpx', 'nuclei'}:
             tools = CORE_BASELINE + EXTENDED_SET + list(HEAVY_CONDITIONAL)
         tools = list(dict.fromkeys(tools))
+        if 'nuclei' not in tools:
+            tools.insert(0, 'nuclei')
 
         # Split into Phase-1 (always-run) and Phase-2 (conditionally-run) tools
         phase1_tools = [t for t in tools if t not in HEAVY_CONDITIONAL]
@@ -792,11 +859,9 @@ def scan_subdomain():
         else:
             logger.info(f"⏭️ Phase 2: No heavy tools needed for {subdomain}")
 
-        # Post-process
-        results["technologies"] = list(dict.fromkeys(
-            t for t in results.get("technologies", []) if t and isinstance(t, str)))
-        results["httpx_tech"] = list(dict.fromkeys(
-            t for t in results.get("httpx_tech", []) if t and isinstance(t, str)))
+        # Post-process: keep technology lists clean and frontend-safe.
+        results["technologies"] = _sanitize_technology_entries(results.get("technologies", []))
+        results["httpx_tech"] = _sanitize_technology_entries(results.get("httpx_tech", []))
 
         # Merge technologies into httpx_tech if httpx_tech is empty
         if not results["httpx_tech"] and results["technologies"]:
@@ -1225,35 +1290,59 @@ def _run_httpx(subdomain: str, target: str) -> dict:
 def _run_nuclei(target: str) -> dict:
     try:
         nuclei_path = _resolve_tool_path("nuclei")
-        result = subprocess.run(
-            [nuclei_path, "-u", target, "-severity", "critical,high,medium,low",
-             "-silent", "-timeout", "15", "-json"],
-            capture_output=True, text=True, timeout=120
-        )
         vulnerabilities = []
+        seen_findings = set()
+        raw_outputs = []
 
-        # Nuclei may return non-zero even with valid findings — parse stdout regardless
-        output = (result.stdout or "").strip()
-        if not output:
-            # Some nuclei versions output to stderr
-            output = (result.stderr or "").strip()
+        scan_targets = [target]
+        if target.startswith("https://"):
+            scan_targets.append("http://" + target[len("https://"):])
+        elif target.startswith("http://"):
+            scan_targets.append("https://" + target[len("http://"):])
 
-        if output:
-            for line in output.split('\n'):
+        for scan_target in list(dict.fromkeys(scan_targets)):
+            cmd = [
+                nuclei_path, "-u", scan_target,
+                "-severity", "critical,high,medium",
+                "-silent", "-jsonl",
+                "-timeout", "8",
+                "-retries", "1",
+                "-rl", "200",
+                "-c", "40",
+                "-bulk-size", "25",
+                "-max-time", "90",
+            ]
+
+            templates_dir = "/root/nuclei-templates"
+            if os.path.isdir(templates_dir):
+                cmd.extend(["-t", templates_dir])
+
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=240
+            )
+
+            combined_output = (result.stdout or "").strip()
+            if result.stderr:
+                combined_output = (combined_output + "\n" + result.stderr.strip()).strip()
+            if combined_output:
+                raw_outputs.append(combined_output)
+
+            for line in combined_output.splitlines():
                 line = line.strip()
-                if not line or not line.startswith('{'):
+                if not line or not line.startswith("{"):
                     continue
                 try:
                     vuln_data = json.loads(line)
 
-                    # Skip if not a finding (e.g. status/progress lines)
                     if "template-id" not in vuln_data and "info" not in vuln_data:
                         continue
 
                     info = vuln_data.get("info", {})
                     classification = info.get("classification", {})
 
-                    # Extract CVEs from multiple sources
                     cves = []
                     for cve_key in ("cve-id", "cve"):
                         cve_val = classification.get(cve_key)
@@ -1261,26 +1350,31 @@ def _run_nuclei(target: str) -> dict:
                             cves.extend(c for c in cve_val if c)
                         elif isinstance(cve_val, str) and cve_val:
                             cves.append(cve_val)
-                    # Also check tags for CVE patterns
+
                     for tag in info.get("tags", []) or []:
                         if isinstance(tag, str) and tag.upper().startswith("CVE-"):
                             cves.append(tag.upper())
 
-                    # Extract CVSS score if available
                     cvss_score = classification.get("cvss-score") or classification.get("cvss_score")
                     cvss_metrics = classification.get("cvss-metrics") or classification.get("cvss_metrics") or ""
 
-                    # Extract references
                     references = info.get("reference", []) or []
                     if isinstance(references, str):
                         references = [references]
 
+                    name = vuln_data.get("template-id", "Unknown Vulnerability")
+                    matched_at = vuln_data.get("matched-at", scan_target)
+                    finding_key = (name, matched_at, vuln_data.get("matcher-name", ""))
+                    if finding_key in seen_findings:
+                        continue
+                    seen_findings.add(finding_key)
+
                     vuln_entry = {
-                        "name": vuln_data.get("template-id", "Unknown Vulnerability"),
-                        "severity": info.get("severity", "unknown"),
+                        "name": name,
+                        "severity": (info.get("severity") or "unknown").lower(),
                         "tool": "nuclei",
                         "description": info.get("description") or info.get("name") or "Nuclei vulnerability detected",
-                        "matched_at": vuln_data.get("matched-at", target),
+                        "matched_at": matched_at,
                         "cves": sorted(set(cves)),
                         "matcher_name": vuln_data.get("matcher-name", ""),
                         "type": vuln_data.get("type", ""),
@@ -1296,10 +1390,17 @@ def _run_nuclei(target: str) -> dict:
                 except json.JSONDecodeError:
                     continue
 
-        return {"tool": "nuclei", "vulnerabilities": vulnerabilities, "raw_output": _truncate_output(result.stdout or result.stderr or "")}
+            if vulnerabilities:
+                break
+
+        return {
+            "tool": "nuclei",
+            "vulnerabilities": vulnerabilities,
+            "raw_output": _truncate_output("\n\n".join(raw_outputs))
+        }
     except subprocess.TimeoutExpired:
         logger.warning(f"Nuclei timed out for {target}")
-        return {"tool": "nuclei", "vulnerabilities": [], "error": "timeout"}
+        return {"tool": "nuclei", "vulnerabilities": [], "error": "timeout", "raw_output": "Nuclei process exceeded timeout window"}
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         logger.warning(f"Nuclei execution error for {target}: {e}")
         return {"tool": "nuclei", "vulnerabilities": []}
@@ -1364,6 +1465,12 @@ def _run_dnsx(subdomains: list) -> dict:
             for line in result.stdout.strip().split('\n'):
                 try:
                     data = json.loads(line)
+                    if isinstance(data, dict):
+                        original_status = data.get("status_code", "")
+                        # Remove verbose/raw record lines from dnsx response payload.
+                        data.pop("all", None)
+                        if data.get("status_code") == "NOERROR":
+                            data["status_code"] = ""
                     if dnsx_raw_resp is None:
                         dnsx_raw_resp = data
                     host_name = data.get("host", "")
@@ -1373,8 +1480,16 @@ def _run_dnsx(subdomains: list) -> dict:
                         if isinstance(a_records, list) and a_records:
                             resolved_ips.extend(a_records)
                             resolved_hosts.append(host_name)
-                        elif data.get("status_code") == "NOERROR":
+                            ttl_val = data.get("ttl", "")
+                            for ip in a_records:
+                                dnsx_all.append(f"{host_name}\t{ttl_val}\tIN\tA\t{ip}")
+                        elif original_status == "NOERROR":
                             resolved_hosts.append(host_name)
+                        aaaa_records = data.get("aaaa", [])
+                        if isinstance(aaaa_records, list) and aaaa_records:
+                            ttl_val = data.get("ttl", "")
+                            for ip6 in aaaa_records:
+                                dnsx_all.append(f"{host_name}\t{ttl_val}\tIN\tAAAA\t{ip6}")
                     if "resolver" in data:
                         dnsx_resolver = data["resolver"] if isinstance(data["resolver"], list) else [data["resolver"]]
                     if "status_code" in data:
@@ -1383,7 +1498,8 @@ def _run_dnsx(subdomains: list) -> dict:
                         dnsx_ttl = data["ttl"]
                     if "timestamp" in data:
                         dnsx_timestamp = data["timestamp"]
-                    dnsx_all.append(line)
+                    # Keep only useful compact DNS lines for UI; drop raw dig-style noise.
+                    # Do not expose raw JSON line to UI; it may include raw DNS records in nested fields.
                 except json.JSONDecodeError:
                     parts = line.split()
                     if len(parts) >= 2:
@@ -1392,7 +1508,13 @@ def _run_dnsx(subdomains: list) -> dict:
                         if ips:
                             resolved_ips.extend(ips)
                             resolved_hosts.append(dnsx_host)
-                        dnsx_all.append(line)
+                        # Ignore raw DNS records and pseudo section lines in dnsx_all.
+                        if line and not line.startswith(";;") and not line.lstrip().startswith(";") and "\tIN\t" not in line:
+                            dnsx_all.append(line)
+
+        # NOERROR on resolved host is expected success; keep UI clean by omitting it.
+        if dnsx_status_code == "NOERROR" and resolved_ips:
+            dnsx_status_code = ""
 
         return {
             "tool": "dnsx", "resolved": list(set(resolved_ips)),

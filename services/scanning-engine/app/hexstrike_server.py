@@ -1310,7 +1310,6 @@ def _run_nuclei(target: str) -> dict:
                 "-rl", "200",
                 "-c", "40",
                 "-bulk-size", "25",
-                "-max-time", "90",
             ]
 
             templates_dir = "/root/nuclei-templates"

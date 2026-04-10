@@ -1304,12 +1304,17 @@ def _run_nuclei(target: str) -> dict:
             cmd = [
                 nuclei_path, "-u", scan_target,
                 "-severity", "critical,high,medium",
+                "-as",
+                "-pt", "http,dns,ssl",
+                "-etags", "dos,fuzz,bruteforce,intrusive",
                 "-silent", "-jsonl",
-                "-timeout", "8",
-                "-retries", "1",
-                "-rl", "200",
-                "-c", "40",
-                "-bulk-size", "25",
+                "-timeout", "6",
+                "-retries", "0",
+                "-rl", "100",
+                "-c", "20",
+                "-bulk-size", "20",
+                "-project",
+                "-mhe", "15",
             ]
 
             templates_dir = "/root/nuclei-templates"
@@ -1320,7 +1325,7 @@ def _run_nuclei(target: str) -> dict:
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=240
+                timeout=360
             )
 
             combined_output = (result.stdout or "").strip()

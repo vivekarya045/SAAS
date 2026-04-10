@@ -1358,7 +1358,11 @@ def _run_nuclei(target: str) -> dict:
                 except json.JSONDecodeError:
                     continue
 
-        scan_targets = [target]
+        # Keep nuclei scan deterministic and fast: prefer HTTPS endpoint only.
+        if target.startswith("http://"):
+            scan_targets = ["https://" + target[len("http://"):]]
+        else:
+            scan_targets = [target]
 
         templates_dir = "/root/nuclei-templates"
         base_cmd = [
@@ -1382,12 +1386,17 @@ def _run_nuclei(target: str) -> dict:
                 "extra": ["-as", "-pt", "http,dns,ssl", "-etags", "dos,fuzz,bruteforce,intrusive"],
                 "timeout": 180,
             },
-            {
-                "name": "fallback-focused",
-                "extra": ["-pt", "http,dns,ssl", "-tags", "cve,exposure,misconfig,takeover", "-etags", "dos,fuzz,bruteforce,intrusive"],
-                "timeout": 120,
-            },
         ]
+
+        enable_fallback = os.getenv("HEXSTRIKE_NUCLEI_ENABLE_FALLBACK", "false").lower() == "true"
+        if enable_fallback:
+            scan_profiles.append(
+                {
+                    "name": "fallback-focused",
+                    "extra": ["-pt", "http,dns,ssl", "-tags", "cve,exposure,misconfig,takeover", "-etags", "dos,fuzz,bruteforce,intrusive"],
+                    "timeout": 120,
+                }
+            )
 
         for scan_target in list(dict.fromkeys(scan_targets)):
             for profile in scan_profiles:

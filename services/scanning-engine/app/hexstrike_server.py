@@ -1380,6 +1380,7 @@ def _run_nuclei(target: str) -> dict:
         if os.path.isdir(templates_dir):
             base_cmd.extend(["-t", templates_dir])
 
+        # Single genuine profile: run automatic nuclei scan once per target without hardcoded fallback paths.
         scan_profiles = [
             {
                 "name": "auto-fast",
@@ -1387,16 +1388,6 @@ def _run_nuclei(target: str) -> dict:
                 "timeout": 180,
             },
         ]
-
-        enable_fallback = os.getenv("HEXSTRIKE_NUCLEI_ENABLE_FALLBACK", "false").lower() == "true"
-        if enable_fallback:
-            scan_profiles.append(
-                {
-                    "name": "fallback-focused",
-                    "extra": ["-pt", "http,dns,ssl", "-tags", "cve,exposure,misconfig,takeover", "-etags", "dos,fuzz,bruteforce,intrusive"],
-                    "timeout": 120,
-                }
-            )
 
         for scan_target in list(dict.fromkeys(scan_targets)):
             for profile in scan_profiles:
@@ -1407,6 +1398,8 @@ def _run_nuclei(target: str) -> dict:
                 ]
                 executed_profiles.append(f"{scan_target}:{profile['name']}")
                 profile_timed_out = False
+                findings_before = len(vulnerabilities)
+                logger.info(f"🧪 Nuclei run start: target={scan_target}, profile={profile['name']}")
                 try:
                     result = subprocess.run(
                         profile_cmd,
@@ -1425,6 +1418,12 @@ def _run_nuclei(target: str) -> dict:
                         raw_outputs.append(f"[{profile['name']}] completed with no findings output")
 
                     _collect_nuclei_findings(combined_output, scan_target)
+                    findings_after = len(vulnerabilities)
+                    profile_findings = max(0, findings_after - findings_before)
+                    logger.info(
+                        f"✅ Nuclei run complete: target={scan_target}, profile={profile['name']}, "
+                        f"findings={profile_findings}, output_lines={len(combined_output.splitlines()) if combined_output else 0}"
+                    )
                 except subprocess.TimeoutExpired:
                     profile_timed_out = True
                     timed_out_runs += 1
@@ -1434,8 +1433,6 @@ def _run_nuclei(target: str) -> dict:
                 if vulnerabilities:
                     break
 
-                # Keep scans practical: if auto-fast completed without timeout and found no matches,
-                # treat it as a valid no-match outcome and skip fallback-heavy profile.
                 if profile["name"] == "auto-fast" and not profile_timed_out:
                     break
 
@@ -3145,6 +3142,11 @@ def _merge_scan_results(main_results: dict, tool_results: dict):
     elif tool == "nuclei":
         vulnerabilities = tool_results.get("vulnerabilities", [])
         main_results["vulnerabilities"].extend(vulnerabilities)
+        main_results["nuclei_matches"] = vulnerabilities if isinstance(vulnerabilities, list) else []
+        if tool_results.get("execution"):
+            main_results["nuclei_execution"] = tool_results.get("execution")
+        if tool_results.get("error"):
+            main_results["nuclei_error"] = tool_results.get("error")
         if not main_results.get("cves"):
             main_results["cves"] = []
         for vuln in vulnerabilities:

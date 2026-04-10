@@ -1293,48 +1293,12 @@ def _run_nuclei(target: str) -> dict:
         vulnerabilities = []
         seen_findings = set()
         raw_outputs = []
+        executed_profiles = []
+        completed_runs = 0
+        timed_out_runs = 0
 
-        scan_targets = [target]
-        if target.startswith("https://"):
-            scan_targets.append("http://" + target[len("https://"):])
-        elif target.startswith("http://"):
-            scan_targets.append("https://" + target[len("http://"):])
-
-        for scan_target in list(dict.fromkeys(scan_targets)):
-            cmd = [
-                nuclei_path, "-u", scan_target,
-                "-severity", "critical,high,medium",
-                "-as",
-                "-pt", "http,dns,ssl",
-                "-etags", "dos,fuzz,bruteforce,intrusive",
-                "-silent", "-jsonl",
-                "-timeout", "6",
-                "-retries", "0",
-                "-rl", "100",
-                "-c", "20",
-                "-bulk-size", "20",
-                "-project",
-                "-mhe", "15",
-            ]
-
-            templates_dir = "/root/nuclei-templates"
-            if os.path.isdir(templates_dir):
-                cmd.extend(["-t", templates_dir])
-
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=360
-            )
-
-            combined_output = (result.stdout or "").strip()
-            if result.stderr:
-                combined_output = (combined_output + "\n" + result.stderr.strip()).strip()
-            if combined_output:
-                raw_outputs.append(combined_output)
-
-            for line in combined_output.splitlines():
+        def _collect_nuclei_findings(output_text: str, default_target: str):
+            for line in output_text.splitlines():
                 line = line.strip()
                 if not line or not line.startswith("{"):
                     continue
@@ -1367,7 +1331,7 @@ def _run_nuclei(target: str) -> dict:
                         references = [references]
 
                     name = vuln_data.get("template-id", "Unknown Vulnerability")
-                    matched_at = vuln_data.get("matched-at", scan_target)
+                    matched_at = vuln_data.get("matched-at", default_target)
                     finding_key = (name, matched_at, vuln_data.get("matcher-name", ""))
                     if finding_key in seen_findings:
                         continue
@@ -1394,14 +1358,95 @@ def _run_nuclei(target: str) -> dict:
                 except json.JSONDecodeError:
                     continue
 
+        scan_targets = [target]
+
+        templates_dir = "/root/nuclei-templates"
+        base_cmd = [
+            nuclei_path,
+            "-severity", "critical,high,medium,low",
+            "-silent", "-jsonl",
+            "-timeout", "6",
+            "-retries", "0",
+            "-rl", "100",
+            "-c", "20",
+            "-bulk-size", "20",
+            "-project",
+            "-mhe", "15",
+        ]
+        if os.path.isdir(templates_dir):
+            base_cmd.extend(["-t", templates_dir])
+
+        scan_profiles = [
+            {
+                "name": "auto-fast",
+                "extra": ["-as", "-pt", "http,dns,ssl", "-etags", "dos,fuzz,bruteforce,intrusive"],
+                "timeout": 180,
+            },
+            {
+                "name": "fallback-focused",
+                "extra": ["-pt", "http,dns,ssl", "-tags", "cve,exposure,misconfig,takeover", "-etags", "dos,fuzz,bruteforce,intrusive"],
+                "timeout": 120,
+            },
+        ]
+
+        for scan_target in list(dict.fromkeys(scan_targets)):
+            for profile in scan_profiles:
+                profile_cmd = [
+                    *base_cmd,
+                    "-u", scan_target,
+                    *profile["extra"],
+                ]
+                executed_profiles.append(f"{scan_target}:{profile['name']}")
+                profile_timed_out = False
+                try:
+                    result = subprocess.run(
+                        profile_cmd,
+                        capture_output=True,
+                        text=True,
+                        timeout=profile["timeout"]
+                    )
+                    completed_runs += 1
+
+                    combined_output = (result.stdout or "").strip()
+                    if result.stderr:
+                        combined_output = (combined_output + "\n" + result.stderr.strip()).strip()
+                    if combined_output:
+                        raw_outputs.append(f"[{profile['name']}]\n{combined_output}")
+                    else:
+                        raw_outputs.append(f"[{profile['name']}] completed with no findings output")
+
+                    _collect_nuclei_findings(combined_output, scan_target)
+                except subprocess.TimeoutExpired:
+                    profile_timed_out = True
+                    timed_out_runs += 1
+                    logger.warning(f"Nuclei timed out for {scan_target} ({profile['name']})")
+                    raw_outputs.append(f"[{profile['name']}] timed out after {profile['timeout']}s")
+
+                if vulnerabilities:
+                    break
+
+                # Keep scans practical: if auto-fast completed without timeout and found no matches,
+                # treat it as a valid no-match outcome and skip fallback-heavy profile.
+                if profile["name"] == "auto-fast" and not profile_timed_out:
+                    break
+
             if vulnerabilities:
                 break
 
-        return {
+        response = {
             "tool": "nuclei",
             "vulnerabilities": vulnerabilities,
-            "raw_output": _truncate_output("\n\n".join(raw_outputs))
+            "raw_output": _truncate_output("\n\n".join(raw_outputs)),
+            "execution": {
+                "profiles": executed_profiles,
+                "completed_runs": completed_runs,
+                "timed_out_runs": timed_out_runs,
+                "status": "matched" if vulnerabilities else ("completed-no-match" if completed_runs > 0 else "timeout")
+            }
         }
+        if not vulnerabilities and completed_runs == 0 and timed_out_runs > 0:
+            response["error"] = "timeout"
+        return response
     except subprocess.TimeoutExpired:
         logger.warning(f"Nuclei timed out for {target}")
         return {"tool": "nuclei", "vulnerabilities": [], "error": "timeout", "raw_output": "Nuclei process exceeded timeout window"}
